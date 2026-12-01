@@ -75,11 +75,11 @@ export function OfferForm({
       toast.error(res.error ?? 'Could not submit your offer.')
       return
     }
-    if (!res.offerId) {
-      toast.error('Your offer is saved as awaiting signature, but we could not open its agreement. Please try again.')
+    if (!res.draftId) {
+      toast.error('We could not open your agreement. Please try again.')
       return
     }
-    router.push(`/account/agreements/review?offerId=${encodeURIComponent(res.offerId)}`)
+    router.push(`/account/agreements/review?draftId=${encodeURIComponent(res.draftId)}`)
   }
 
   return (

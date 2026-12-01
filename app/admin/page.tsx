@@ -267,7 +267,7 @@ function AdminDashboard() {
       title: 'Delete offer?',
       description: `This permanently deletes the ${formatCurrency(o.amount)} offer from ${o.name} on ${
         propertyMap[o.propertyId]?.address ?? 'this property'
-      } and any eligible pending, unsigned built-in purchase agreement. Other linked agreements must be deleted from Agreement history first. This can't be undone.`, 
+       }, along with its linked purchase agreement, signature records, and any signed PDF. This can't be undone.`,
       confirmLabel: 'Delete offer',
       destructive: true,
       onConfirm: async () => {

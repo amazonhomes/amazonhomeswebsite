@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { formatAgreementDate } from '@/lib/purchase-agreement-fields'
+import { PURCHASE_AGREEMENT_TEMPLATE_BASE64 } from '@/lib/purchase-agreement-template'
 
 export const PURCHASE_AGREEMENT_VERSION = 'purchase-agreement-v1'
 
@@ -22,7 +23,12 @@ function currency(value: unknown) {
 }
 
 async function sourceTemplate() {
-  return readFile(join(process.cwd(), 'data/Purchase-Agreement.pdf'))
+  try {
+    return await readFile(join(process.cwd(), 'data/Purchase-Agreement.pdf'))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    return Buffer.from(PURCHASE_AGREEMENT_TEMPLATE_BASE64, 'base64')
+  }
 }
 
 export async function purchaseAgreementTemplateHash() {

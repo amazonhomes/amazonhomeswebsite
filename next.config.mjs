@@ -3,6 +3,9 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
+  outputFileTracingIncludes: {
+    '/api/agreements/**': ['./data/Purchase-Agreement.pdf'],
+  },
   async headers() {
     return [
       {

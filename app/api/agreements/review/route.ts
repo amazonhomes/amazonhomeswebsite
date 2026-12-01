@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
+import { getOfferDraft } from '@/lib/offer-drafts'
 import { PURCHASE_AGREEMENT_VERSION } from '@/lib/purchase-agreement'
+import { buildPurchaseContractData } from '@/lib/purchase-agreement-defaults'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -21,12 +23,34 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Sign in to review and sign your agreement.' }, { status: 401 })
 
-  let body: { offerId?: unknown; agreementId?: unknown }
+ let body: { offerId?: unknown; agreementId?: unknown; draftId?: unknown }
   try { body = await request.json() } catch { return NextResponse.json({ error: 'Invalid request.' }, { status: 400 }) }
-  if (typeof body.agreementId === 'string' && UUID_RE.test(body.agreementId)) {
+  
+  // A draft is an offer that has been filled in but not yet signed; nothing
+  // exists in the database for it. Once it is signed, the draft id becomes the
+  // agreement id, so a reload after signing falls through to the lookup below.
+  const draftId = typeof body.draftId === 'string' && UUID_RE.test(body.draftId) ? body.draftId : null
+  if (draftId) {
+    const draft = await getOfferDraft(draftId, user.id)
+    if (draft) {
+      return NextResponse.json({
+        agreementId: draft.id,
+        status: 'pending_investor',
+        contractData: draft.contractData,
+        agreementDate: draft.createdAt,
+        signedAt: null,
+        typedLegalName: null,
+      })
+    }
+  }
+  const lookupAgreementId = draftId ?? body.agreementId
+  if (typeof lookupAgreementId === 'string' && UUID_RE.test(lookupAgreementId)) {
     const { data: agreement } = await supabase.from('agreements')
-      .select('id,status,signing_method,agreement_type,contract_data,created_at,investor_signed_at').eq('id', body.agreementId).eq('recipient_user_id', user.id).maybeSingle()
+      .select('id,status,signing_method,agreement_type,contract_data,created_at,investor_signed_at').eq('id', lookupAgreementId).eq('recipient_user_id', user.id).maybeSingle()
     if (!agreement || agreement.agreement_type !== 'purchase' || agreement.signing_method !== 'built_in') {
+      if (draftId) {
+        return NextResponse.json({ error: 'This offer session has expired. Please submit your offer again from the property page.' }, { status: 410 })
+      }
       return NextResponse.json({ error: 'Agreement not found for this account.' }, { status: 404 })
     }
     const signature = agreement.status === 'completed'
@@ -63,20 +87,15 @@ export async function POST(request: Request) {
   const propertyAddress = [property.address, property.city, [property.state, property.zip].filter(Boolean).join(' ')]
     .filter(Boolean)
     .join(', ')
-  const contractData = {
-    seller_name: 'Amazon Homes', seller_email: '',
-    buyer_name: offer.company || offer.name || '', buyer_email: offer.email ?? '',
-    buyer_company: offer.company ?? '', buyer_phone: offer.phone ?? '',
-    property_address: propertyAddress,
-    legal_description: '',
-    purchase_price: String(offer.amount ?? ''), deposit: '', deposit_holder: 'Speedy Title', closing_date: '',
-    inspection_days: '1', title_company: 'Speedy', additional_terms: offer.special_terms?.trim() || [
-  'Property sold as-is.',
-  'Vacant at closing.',
-  'Buyer shall pay closing costs.',
-  'Buyer to be granted a final walkthrough prior to closing.',
-].join('\n'),
-  }
+  const contractData = buildPurchaseContractData({
+    name: offer.name,
+    company: offer.company,
+    email: offer.email,
+    phone: offer.phone,
+    amount: offer.amount,
+    specialTerms: offer.special_terms,
+    propertyAddress,
+  })
   const { data: agreement, error } = await admin.from('agreements').insert({
     offer_id: offer.id,
     property_id: offer.property_id,

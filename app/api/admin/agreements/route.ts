@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requireAdmin, writeAudit } from '@/lib/admin-guard'
 import { PURCHASE_AGREEMENT_VERSION } from '@/lib/purchase-agreement'
+import { buildPurchaseContractData } from '@/lib/purchase-agreement-defaults'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -37,12 +38,23 @@ export async function POST(request: Request) {
   }
   const { data: property } = await guard.ctx.supabase.from('properties').select('*').eq('id', offer.property_id).maybeSingle()
   const { data: matchingProfile } = offer.user_id ? { data: null } : await guard.ctx.supabase.from('profiles').select('id').eq('email', offer.email).maybeSingle()
-  const contractData = {
-    seller_name: '', seller_email: '', buyer_name: offer.name ?? '', buyer_email: offer.email ?? '',
-    property_address: property?.address ?? '', legal_description: property?.legal_description ?? '',
-    purchase_price: String(offer.amount ?? ''), deposit: '', deposit_holder: '', closing_date: '',
-    inspection_days: '', title_company: '', additional_terms: offer.special_terms ?? '',
-  }
+  const contractData = agreementType === 'purchase'
+    ? buildPurchaseContractData({
+        name: offer.name,
+        company: offer.company,
+        email: offer.email,
+        phone: offer.phone,
+        amount: offer.amount,
+        specialTerms: offer.special_terms,
+        propertyAddress: property?.address ?? '',
+        legalDescription: property?.legal_description,
+      })
+    : {
+        seller_name: '', seller_email: '', buyer_name: offer.name ?? '', buyer_email: offer.email ?? '',
+        property_address: property?.address ?? '', legal_description: property?.legal_description ?? '',
+        purchase_price: String(offer.amount ?? ''), deposit: '', deposit_holder: '', closing_date: '',
+        inspection_days: '', title_company: '', additional_terms: offer.special_terms ?? '',
+      }
   const { data: agreement, error } = await guard.ctx.supabase.from('agreements').insert({
     offer_id: offer.id, property_id: offer.property_id, agreement_type: agreementType,
     recipient_user_id: offer.user_id ?? matchingProfile?.id ?? null, recipient_email: offer.email,

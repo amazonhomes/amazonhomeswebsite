@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { mutate as globalMutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
 import { getClientAuthCallbackUrl } from '@/lib/site'
 import { preparePhotosForSave, type PhotoUploadStatus } from '@/lib/property-images'
@@ -76,9 +77,14 @@ interface StoreContextValue {
   // mutates accounts through the privileged API). Resolves when state is fresh.
   refresh: () => Promise<void>
   // investor actions
+  // Validates the offer and returns a short-lived draft id. The offer itself is
+  // only created when the investor signs the agreement.
   submitOffer: (
     input: Omit<Offer, 'id' | 'status' | 'createdAt'>,
-  ) => Promise<{ ok: boolean; error?: string; offerId?: string }>
+  ) => Promise<{ ok: boolean; error?: string; draftId?: string }>
+  // Re-read the signed-in user's offers and the public offer counts, e.g. right
+  // after an offer is created by signing.
+  reloadOffers: () => Promise<void>
   submitShowing: (
     input: Omit<ShowingRequest, 'id' | 'status' | 'createdAt' | 'preferredTime' | 'preferredAt'> & {
       /** "YYYY-MM-DD", interpreted as a Detroit calendar date. */
@@ -107,6 +113,8 @@ interface StoreContextValue {
   updateOfferStatus: (id: string, status: Offer['status']) => Promise<void>
   updateShowingStatus: (id: string, status: ShowingRequest['status']) => Promise<void>
   deleteOffer: (id: string) => Promise<{ ok: boolean; error?: string }>
+  /** Removes an offer from local state only (it was already deleted server-side). */
+  forgetOffer: (id: string) => void
   deleteShowing: (id: string) => Promise<{ ok: boolean; error?: string }>
   updateInquiryStatus: (id: string, status: Inquiry['status']) => Promise<void>
   /** Marks a conversation as read (no-op if already read). */
@@ -380,7 +388,7 @@ function mergePrivate(properties: Property[], privateRows: any[]): Property[] {
 async function postLead(
   path: string,
   input: unknown,
-): Promise<{ ok: boolean; error?: string; offerId?: string }> {
+): Promise<{ ok: boolean; error?: string; draftId?: string }> {
   try {
     const res = await fetch(path, {
       method: 'POST',
@@ -391,8 +399,8 @@ async function postLead(
       const data = (await res.json().catch(() => null)) as { error?: string } | null
       return { ok: false, error: data?.error || 'Something went wrong. Please try again.' }
     }
-    const data = (await res.json().catch(() => null)) as { offerId?: string } | null
-    return { ok: true, offerId: data?.offerId }
+    const data = (await res.json().catch(() => null)) as { draftId?: string } | null
+    return { ok: true, draftId: data?.draftId }
   } catch {
     return { ok: false, error: 'Network error. Please try again.' }
   }
@@ -513,8 +521,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (inq.data) setInquiries(inq.data.map(mapInquiry))
         return
       }
+      // Unsigned offers (awaiting the Purchase and Sale Agreement signature) are
+      // not submitted yet, so they never reach admin lists, counts, trends or
+      // notifications. They stay in the table so the investor can resume.
       const [off, sh, inq, prof, audit] = await Promise.all([
-        supabase.from('offers').select('*').order('created_at', { ascending: false }),
+        supabase
+          .from('offers')
+          .select('*')
+          .neq('status', 'pending_signature')
+          .order('created_at', { ascending: false }),
         supabase.from('showings').select('*').order('created_at', { ascending: false }),
         supabase.from('inquiries').select('*').order('created_at', { ascending: false }),
         supabase.from('profiles').select('*').order('created_at', { ascending: false }),
@@ -734,38 +749,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const submitOffer = useCallback<StoreContextValue['submitOffer']>(
     async (input) => {
-      // Insert runs through a rate-limited, server-validated route (RLS still
-      // applies via the session cookie) instead of writing directly.
+      // The route validates the offer and stores a short-lived draft. No offer
+      // exists in the database until the investor signs the agreement.
       const res = await postLead('/api/offers', input)
       if (!res.ok) return res
-      // Reflect the new offer in local state right away so it appears in the
-      // investor's My Offers without a reload. RLS scopes this read to the
-      // caller's own offers (admins get all).
-      void supabase
-        .from('offers')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .then(({ data }) => {
-          if (data) setOffers(data.map(mapOffer))
-        })
-      // The offers INSERT trigger bumps the public property_offer_counts
-      // aggregate; re-read just this property's row so the activity badge
-      // reflects the new offer without exposing any private offer data.
-      const { data: countRow } = await supabase
-        .from('property_offer_counts')
-        .select('offer_count')
-        .eq('property_id', input.propertyId)
-        .maybeSingle()
-      if (countRow) {
-        setOfferCounts((prev) => ({
-          ...prev,
-          [input.propertyId]: Number(countRow.offer_count) || 0,
-        }))
-      }
-      return { ok: true, offerId: res.offerId }
+      return { ok: true, draftId: res.draftId }
     },
-    [supabase],
+    [],
   )
+
+  const reloadOffers = useCallback<StoreContextValue['reloadOffers']>(async () => {
+    // RLS scopes the offers read to the caller's own rows (admins get all).
+    const [offersRes, countsRes] = await Promise.all([
+      supabase.from('offers').select('*').order('created_at', { ascending: false }),
+      supabase.from('property_offer_counts').select('property_id, offer_count'),
+    ])
+    if (offersRes.data) setOffers(offersRes.data.map(mapOffer))
+    if (countsRes.data) {
+      setOfferCounts(
+        Object.fromEntries(
+          countsRes.data
+            .filter((r) => r.property_id != null)
+            .map((r) => [String(r.property_id), Number(r.offer_count) || 0]),
+        ),
+      )
+    }
+  }, [supabase])
 
   const submitShowing = useCallback<StoreContextValue['submitShowing']>(
     async (input) => {
@@ -938,8 +947,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [supabase],
   )
 
-  /** Admin-only: atomically deletes an offer and any eligible linked unsigned
-   *  purchase agreement via the server route, then removes it locally. */
+  const forgetOffer = useCallback<StoreContextValue['forgetOffer']>((id) => {
+    const propertyId = offers.find((o) => o.id === id)?.propertyId
+    setOffers((prev) => prev.filter((o) => o.id !== id))
+    if (propertyId) {
+      setOfferCounts((prev) => ({
+        ...prev,
+        [propertyId]: Math.max(0, (prev[propertyId] ?? 0) - 1),
+      }))
+    }
+  }, [offers])
+
+  /** Admin-only: deletes an offer together with its linked purchase agreements
+   *  (signed or not) via the server route, then removes it locally. */
   const deleteOffer = useCallback<StoreContextValue['deleteOffer']>(async (id) => {
     try {
       const res = await fetch(`/api/admin/offers/${id}`, { method: 'DELETE' })
@@ -947,19 +967,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!res.ok || !data.ok) {
         return { ok: false, error: data.error || 'Unable to delete this offer.' }
       }
-      const propertyId = offers.find((o) => o.id === id)?.propertyId
-      setOffers((prev) => prev.filter((o) => o.id !== id))
-      if (propertyId) {
-        setOfferCounts((prev) => ({
-          ...prev,
-          [propertyId]: Math.max(0, (prev[propertyId] ?? 0) - 1),
-        }))
-      }
+      forgetOffer(id)
+      void globalMutate('/api/admin/agreements')
       return { ok: true }
     } catch {
       return { ok: false, error: 'Unable to delete this offer. Please try again.' }
     }
-  }, [offers])
+  }, [forgetOffer])
 
   /** Admin-only: permanently deletes one showing request via the server route. */
   const deleteShowing = useCallback<StoreContextValue['deleteShowing']>(async (id) => {
@@ -1186,6 +1200,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       logout,
       refresh,
       submitOffer,
+      reloadOffers,
       submitShowing,
       submitInquiry,
       incrementViews,
@@ -1194,8 +1209,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       deleteProperty,
       updateOfferStatus,
       updateShowingStatus,
-      deleteOffer,
-      deleteShowing,
+  deleteOffer,
+  forgetOffer,
+  deleteShowing,
       updateInquiryStatus,
   markInquiryRead,
   setInquiryRead,
@@ -1225,6 +1241,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       logout,
       refresh,
       submitOffer,
+      reloadOffers,
       submitShowing,
       submitInquiry,
       incrementViews,
@@ -1233,8 +1250,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       deleteProperty,
       updateOfferStatus,
       updateShowingStatus,
-      deleteOffer,
-      deleteShowing,
+  deleteOffer,
+  forgetOffer,
+  deleteShowing,
       updateInquiryStatus,
   markInquiryRead,
   setInquiryRead,

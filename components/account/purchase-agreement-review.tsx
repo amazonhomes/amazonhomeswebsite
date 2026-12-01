@@ -9,27 +9,29 @@ import { PurchaseAgreementDocument } from '@/components/account/purchase-agreeme
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useStore } from '@/lib/store'
 
 const CONSENT_TEXT = 'I have reviewed this Purchase and Sale Agreement and agree to its terms. I intend my typed name below to serve as my electronic signature.'
 const LEGAL_NAME_RE = /^[\p{L}\p{M}][\p{L}\p{M}'’.-]*(?:\s+[\p{L}\p{M}][\p{L}\p{M}'’.-]*)+$/u
 
 type AgreementResponse = { agreementId: string; status: string; contractData: Record<string, unknown>; agreementDate: string; signedAt: string | null; typedLegalName: string | null }
 
-async function prepareAgreement([url, offerId, agreementId]: readonly [string, string, string]): Promise<AgreementResponse> {
+async function prepareAgreement([url, offerId, agreementId, draftId]: readonly [string, string, string, string]): Promise<AgreementResponse> {
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ offerId: offerId || undefined, agreementId: agreementId || undefined }),
+    body: JSON.stringify({ offerId: offerId || undefined, agreementId: agreementId || undefined, draftId: draftId || undefined }),
   })
   const result = await response.json()
   if (!response.ok) throw new Error(result.error ?? 'Unable to prepare your agreement.')
   return { ...result, contractData: result.contractData ?? {} }
 }
 
-export function PurchaseAgreementReview({ offerId = '', agreementId = '' }: { offerId?: string; agreementId?: string }) {
+export function PurchaseAgreementReview({ offerId = '', agreementId = '', draftId = '' }: { offerId?: string; agreementId?: string; draftId?: string }) {
   const router = useRouter()
+   const { reloadOffers } = useStore()
   const { data, error, isLoading, mutate } = useSWR<AgreementResponse, Error>(
-    offerId || agreementId ? ['/api/agreements/review', offerId, agreementId] as const : null,
+     offerId || agreementId || draftId ? ['/api/agreements/review', offerId, agreementId, draftId] as const : null,
     prepareAgreement,
     { shouldRetryOnError: false, revalidateOnFocus: true, refreshInterval: 15000 },
   )
@@ -57,6 +59,7 @@ export function PurchaseAgreementReview({ offerId = '', agreementId = '' }: { of
       if (!response.ok) throw new Error(result.error ?? 'Unable to sign this agreement.')
       setSignedAt(typeof result.signedAt === 'string' ? result.signedAt : null)
       setSignedComplete(true)
+      void reloadOffers()
       router.refresh()
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : 'Unable to sign this agreement.')
@@ -77,7 +80,9 @@ export function PurchaseAgreementReview({ offerId = '', agreementId = '' }: { of
       <section className="mx-auto flex w-full max-w-4xl flex-col gap-4 rounded-lg border border-border bg-card p-5 shadow-sm sm:p-8">
         <h1 className="font-display text-2xl font-bold">Agreement unavailable</h1>
         <p className="text-sm text-destructive">{error?.message ?? 'Unable to prepare your agreement.'}</p>
-        <Button variant="outline" onClick={() => mutate()}>Try again</Button>
+        {draftId
+          ? <Button variant="outline" onClick={() => router.push('/properties')}>Back to properties</Button>
+          : <Button variant="outline" onClick={() => mutate()}>Try again</Button>}
       </section>
     </main>
   )
@@ -109,7 +114,7 @@ export function PurchaseAgreementReview({ offerId = '', agreementId = '' }: { of
         <header className="flex flex-col gap-2 border-b border-border px-5 py-5 sm:px-8">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Purchase and Sale Agreement</p>
           <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">Review Your Offer Agreement</h1>
-          <p className="text-sm leading-relaxed text-muted-foreground">Review and sign the Purchase Agreement to move forward with your offer. below. Available offer and property information is prefilled.</p>
+          <p className="text-sm leading-relaxed text-muted-foreground">Review and sign the Purchase Agreement below to move forward with your offer. Available offer and property information is prefilled.</p>
         </header>
         <form onSubmit={signAgreement} className="flex flex-col">
           <PurchaseAgreementDocument data={data.contractData} legalName={legalName} buyerCapacity={buyerCapacity} onBuyerCapacityChange={setBuyerCapacity} agreementDate={data.agreementDate} />
@@ -125,16 +130,20 @@ export function PurchaseAgreementReview({ offerId = '', agreementId = '' }: { of
               <input id="signature-consent" type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} required className="mt-1 size-4 shrink-0 accent-primary" />
               <span>{CONSENT_TEXT}</span>
             </label>
-            <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex max-w-2xl flex-col gap-2">
-                {data.status !== 'pending_investor' && <p className="text-sm font-medium text-muted-foreground">This agreement is not currently available for signing.</p>}
-                <p className="text-xs leading-relaxed text-muted-foreground">Electronic-signature language and process require approval by the company&apos;s Michigan attorney before production use.</p>
-              </div>
-              <Button type="submit" size="lg" disabled={!canSign} className="w-full sm:w-auto">
-                {signing ? <LoaderCircle className="size-4 animate-spin" /> : null}
-                Agree and Sign
-              </Button>
-            </div>
+            <div className="flex flex-col items-center gap-3 border-t border-border pt-4">
+  <div className="flex max-w-2xl flex-col gap-2 text-center">
+    {data.status !== 'pending_investor' && (
+      <p className="text-sm font-medium text-muted-foreground">
+        This agreement is not currently available for signing.
+      </p>
+    )}
+  </div>
+
+  <Button type="submit" size="lg" disabled={!canSign} className="w-full sm:w-auto">
+    {signing ? <LoaderCircle className="size-4 animate-spin" /> : null}
+    Agree and Sign
+  </Button>
+</div>
           </section>
         </form>
       </section>

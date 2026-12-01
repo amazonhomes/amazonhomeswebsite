@@ -9,14 +9,16 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 }
 
-export default async function AgreementReviewPage({ searchParams }: { searchParams: Promise<{ offerId?: string; agreementId?: string }> }) {
-  const { offerId, agreementId } = await searchParams
+export default async function AgreementReviewPage({ searchParams }: { searchParams: Promise<{ offerId?: string; agreementId?: string; draftId?: string }> }) {
+  const { offerId, agreementId, draftId } = await searchParams
+  if (!offerId && !agreementId && !draftId) redirect('/account/offers')
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) {
-    const next = `/account/agreements/review?${agreementId ? `agreementId=${encodeURIComponent(agreementId)}` : `offerId=${encodeURIComponent(offerId ?? '')}`}`
-    redirect(`/login?redirect=${encodeURIComponent(next)}`)
+    const param = draftId ? `draftId=${encodeURIComponent(draftId)}`
+      : agreementId ? `agreementId=${encodeURIComponent(agreementId)}`
+      : `offerId=${encodeURIComponent(offerId ?? '')}`
+    redirect(`/login?redirect=${encodeURIComponent(`/account/agreements/review?${param}`)}`)
   }
-  if (!offerId && !agreementId) redirect('/account/offers')
-  return <PurchaseAgreementReview offerId={offerId} agreementId={agreementId} />
+  return <PurchaseAgreementReview offerId={offerId} agreementId={agreementId} draftId={draftId} />
 }

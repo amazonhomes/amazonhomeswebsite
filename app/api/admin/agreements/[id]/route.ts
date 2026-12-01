@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { requireAdmin, writeAudit } from '@/lib/admin-guard'
-import { isAuthorizationNeeded, voidAgreementEnvelope } from '@/lib/docusign'
+import { removeSignedPdfs, voidActiveEnvelopes, type LinkedDeleteResult } from '@/lib/admin-linked-delete'
 import { PURCHASE_AGREEMENT_VERSION } from '@/lib/purchase-agreement'
-import { createAdminClient } from '@/lib/supabase/admin'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const DATA_KEYS = ['seller_name', 'seller_email', 'buyer_name', 'buyer_email', 'buyer_company', 'buyer_phone', 'property_address', 'legal_description', 'purchase_price', 'deposit', 'deposit_holder', 'closing_date', 'inspection_days', 'title_company', 'additional_terms'] as const
@@ -50,40 +49,30 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
   const { data: agreement, error: loadError } = await ctx.supabase
     .from('agreements')
-    .select('status,docusign_envelope_id')
+    .select('id,status,docusign_envelope_id,offer_id,agreement_type')
     .eq('id', id)
     .maybeSingle()
   if (loadError) return NextResponse.json({ error: 'Unable to load this agreement.' }, { status: 500 })
   if (!agreement) return NextResponse.json({ error: 'Agreement not found.' }, { status: 404 })
 
-  if (
-    agreement.docusign_envelope_id &&
-    !['completed', 'declined', 'voided'].includes(agreement.status)
-  ) {
-    try {
-      await voidAgreementEnvelope({ userId: ctx.userId }, agreement.docusign_envelope_id)
-    } catch (cause) {
-      if (isAuthorizationNeeded(cause)) {
-        return NextResponse.json(
-          { error: 'Authorize DocuSign before deleting this active agreement.', code: 'DOCUSIGN_AUTH_REQUIRED' },
-          { status: 409 },
-        )
-      }
-      console.error('[admin/agreements] DocuSign void failed', {
-        id,
-        message: cause instanceof Error ? cause.message : 'Unknown error',
-      })
-      return NextResponse.json(
-        { error: 'Unable to void the active DocuSign envelope. The agreement was not deleted.' },
-        { status: 502 },
-      )
-    }
+  // A purchase agreement is deleted together with its offer (and any other
+  // purchase agreement on that offer), so void every active envelope involved.
+  let toVoid = [agreement]
+  if (agreement.agreement_type === 'purchase' && agreement.offer_id) {
+    const { data: siblings, error: siblingError } = await ctx.supabase
+      .from('agreements')
+      .select('id,status,docusign_envelope_id,offer_id,agreement_type')
+      .eq('offer_id', agreement.offer_id)
+      .eq('agreement_type', 'purchase')
+    if (siblingError) return NextResponse.json({ error: 'Unable to load this agreement.' }, { status: 500 })
+    toVoid = siblings ?? toVoid
   }
+  const voidFailure = await voidActiveEnvelopes(ctx, toVoid)
+  if (voidFailure) return voidFailure
 
-  const { data: storagePaths, error } = await ctx.supabase.rpc(
-    'admin_delete_agreement_with_signatures',
-    { p_agreement_id: id },
-  )
+  const { data, error } = await ctx.supabase.rpc('admin_delete_agreement_with_signatures', {
+    p_agreement_id: id,
+  })
   if (error) {
     console.error('[admin/agreements] delete failed', { id, code: error.code, message: error.message })
     if (error.code === 'P0002') return NextResponse.json({ error: 'Agreement not found.' }, { status: 404 })
@@ -93,26 +82,23 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     return NextResponse.json({ error: 'Unable to delete this agreement.' }, { status: 500 })
   }
 
-  await writeAudit({ actorId: ctx.userId, actorRole: 'admin', action: 'DELETE_AGREEMENT', recordId: id, status: 'success', table: 'agreements' })
+  const result = (data ?? { agreement_ids: [id], storage_paths: [] }) as LinkedDeleteResult
+  const offerAlsoDeleted = result.agreement_ids.length > 0 && Boolean(agreement.offer_id) && agreement.agreement_type === 'purchase'
 
-  let storageCleanupPending = false
-  if (storagePaths?.length) {
-    try {
-      const { error: storageError } = await createAdminClient().storage
-        .from('signed-agreements')
-        .remove(storagePaths)
-      if (storageError) throw storageError
-    } catch (cause) {
-      storageCleanupPending = true
-      console.error('[admin/agreements] signed PDF cleanup failed', {
-        id,
-        count: storagePaths.length,
-        message: cause instanceof Error ? cause.message : 'Unknown error',
-      })
-    }
-  }
+  await Promise.all(
+    result.agreement_ids.map((agreementId) =>
+      writeAudit({ actorId: ctx.userId, actorRole: 'admin', action: 'DELETE_AGREEMENT', recordId: agreementId, status: 'success', table: 'agreements' }),
+    ),
+  )
 
-  return NextResponse.json({ ok: true, storageCleanupPending })
+  const storageCleanupPending = await removeSignedPdfs(result.storage_paths, `agreement:${id}`)
+
+  return NextResponse.json({
+    ok: true,
+    storageCleanupPending,
+    deletedAgreementIds: result.agreement_ids,
+    deletedOfferId: offerAlsoDeleted ? agreement.offer_id : null,
+  })
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {

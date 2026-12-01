@@ -1,17 +1,18 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-
 import { checkRateLimit, clientIp } from '@/lib/rate-limit'
 import { validatePhoneField } from '@/lib/phone'
 import { parsePurchaseMethod } from '@/lib/rehab'
+import { createOfferDraft, offerDraftsAvailable } from '@/lib/offer-drafts'
+import { buildPurchaseContractData } from '@/lib/purchase-agreement-defaults'
 
 /**
- * Offer submission endpoint.
+ * Offer preparation endpoint.
  *
- * Wraps the Supabase insert in distributed rate limiting + server-side
- * validation. RLS on `offers` is still the authority on what may be written;
- * this route runs the insert through the caller's session cookie, so an
- * anonymous or investor caller is constrained exactly as before.
+ * Validates the submitted offer on the server and stores it as a short-lived
+ * draft. No row is written to `offers` or `agreements` here: the offer is only
+ * created, together with its signed agreement, when the investor signs. An
+ * investor who leaves before signing therefore leaves nothing behind.
  */
 
 const MAX = { text: 200, email: 320, phone: 50, notes: 5000 }
@@ -76,21 +77,25 @@ export async function POST(req: Request) {
 
   const supabase = await createClient()
 
-  // Ownership is derived from the authenticated session — never trusted from
-  // the request body. Anonymous submissions keep user_id null; a signed-in
-  // investor's offer is always attributed to their own uid. The offers RLS
-  // INSERT policy enforces the same rule as a second layer of defense.
+  // The draft belongs to the authenticated investor; ownership is never taken
+  // from the request body.
   const {
     data: { user },
   } = await supabase.auth.getUser()
-  const userId = user?.id ?? null
+  if (!user) {
+    return NextResponse.json(
+      { ok: false, error: 'Sign in to submit an offer.' },
+      { status: 401 },
+    )
+  }
 
   // Authoritative deadline/status gate. The client also hides the CTA past the
   // deadline, but that is cosmetic — this is the real enforcement point, so a
-  // crafted request or a client clock skew cannot slip in a late offer.
+  // crafted request or a client clock skew cannot slip in a late offer. The
+  // signing step checks it again before the offer is created.
   const { data: property, error: propError } = await supabase
     .from('properties')
-    .select('status, offer_deadline, publication_status')
+    .select('status, offer_deadline, publication_status, address, city, state, zip')
     .eq('id', propertyId)
     .maybeSingle()
 
@@ -110,28 +115,48 @@ export async function POST(req: Request) {
     )
   }
 
- const { data: insertedOffer, error } = await supabase.from('offers').insert({
-    property_id: propertyId,
-    user_id: userId,
-    name,
-    // company / phone / notes are optional in the form but NOT NULL in the
-    // schema (default ''). Persist empty strings, never null, or the insert
-    // is rejected by the NOT NULL constraint.
-    company: str(body.company, MAX.text),
-    email,
-    phone: str(body.phone, MAX.phone),
-    amount: Math.round(amountRaw),
-    notes,
-    purchase_method: purchaseMethod,
-    purchase_method_other: purchaseMethodOther || null,
-    special_terms: specialTerms || null,
-    status: 'pending_signature',
-  }).select('id').single()
-
-  if (error) {
-    console.log('[v0] Offer insert failed:', error.message)
-    return NextResponse.json({ ok: false, error: 'Could not submit your offer.' }, { status: 400 })
+  if (!offerDraftsAvailable()) {
+    return NextResponse.json(
+      { ok: false, error: 'Offers are temporarily unavailable. Please try again shortly.' },
+      { status: 503 },
+    )
   }
 
-  return NextResponse.json({ ok: true, offerId: insertedOffer.id })
+  const company = str(body.company, MAX.text)
+  const phone = str(phoneCheck.value, MAX.phone)
+  const amount = Math.round(amountRaw)
+  const propertyAddress = [property.address, property.city, [property.state, property.zip].filter(Boolean).join(' ')]
+    .filter(Boolean)
+    .join(', ')
+
+  try {
+    const draft = await createOfferDraft({
+      userId: user.id,
+      offer: {
+        propertyId,
+        name,
+        company,
+        email,
+        phone,
+        amount,
+        notes,
+        purchaseMethod,
+        purchaseMethodOther: purchaseMethodOther || null,
+        specialTerms: specialTerms || null,
+      },
+      contractData: buildPurchaseContractData({
+        name,
+        company,
+        email,
+        phone,
+        amount,
+        specialTerms,
+        propertyAddress,
+      }),
+    })
+    return NextResponse.json({ ok: true, draftId: draft.id })
+  } catch (cause) {
+    console.log('[v0] Offer draft failed:', cause instanceof Error ? cause.message : cause)
+    return NextResponse.json({ ok: false, error: 'Could not prepare your offer.' }, { status: 500 })
+  }
 }

@@ -47,7 +47,7 @@ function statusLabel(status: string) {
 }
 
 export function AgreementsWorkspace() {
-  const { offers, properties } = useStore()
+  const { offers, properties, forgetOffer } = useStore()
   const { data, error, isLoading, mutate } = useSWR<{ agreements: Agreement[] }>('/api/admin/agreements', fetcher, { revalidateOnFocus: false })
   const [selectedOffer, setSelectedOffer] = useState('')
   const [agreementType, setAgreementType] = useState<'purchase' | 'assignment'>('purchase')
@@ -144,7 +144,7 @@ export function AgreementsWorkspace() {
     void confirm({
       title: 'Delete agreement?',
       description:
-        'This permanently deletes this agreement, its signature records, and any signed PDF stored in the app. Any active legacy signing envelope will be voided first; copies already completed with the legacy provider remain there. This cannot be undone.',
+        'This permanently deletes this agreement, its signature records, any signed PDF stored in the app, and the offer it is linked to. Any active legacy signing envelope will be voided first; copies already completed with the legacy provider remain there. This cannot be undone.',
       confirmLabel: 'Delete agreement',
       destructive: true,
       onConfirm: async () => {
@@ -161,11 +161,12 @@ export function AgreementsWorkspace() {
             return false
           }
           if (draftId === agreement.id) setDraftId(null)
+          if (result.deletedOfferId) forgetOffer(result.deletedOfferId)
           await mutate()
           if (result.storageCleanupPending) {
             toast.warning('Agreement deleted, but its stored PDF could not be removed. Contact support for cleanup.')
           } else {
-            toast.success('Agreement deleted.')
+            toast.success(result.deletedOfferId ? 'Agreement and linked offer deleted.' : 'Agreement deleted.')
           }
           return true
         } catch (cause) {
