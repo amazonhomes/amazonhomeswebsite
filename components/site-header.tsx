@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useState } from 'react'
-import { Bookmark, Building2, FileText, LayoutDashboard, LogOut, Menu, MessageSquare, User2, X } from 'lucide-react'
+import { Bookmark, Building2, FileSignature, FileText, LayoutDashboard, LogOut, Menu, MessageSquare, User2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -128,6 +128,10 @@ export function SiteHeader() {
                     </span>
                   )}
                 </DropdownMenuItem>
+                 <DropdownMenuItem onClick={() => router.push('/account/agreements')}>
+                    <FileSignature className="size-4" />
+                    My Agreements
+                  </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => router.push('/saved')}>
                   <Bookmark className="size-4" />
                   Saved Properties
@@ -219,6 +223,9 @@ export function SiteHeader() {
                     </Link>
                   </Button>
                   <Button variant="outline" asChild onClick={() => setOpen(false)}>
+                    <Link href="/account/agreements">My Agreements</Link>
+                    </Button>
+                    <Button variant="outline" asChild onClick={() => setOpen(false)}>
                     <Link href="/saved">Saved Properties</Link>
                   </Button>
                   <Button

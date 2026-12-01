@@ -78,7 +78,7 @@ interface StoreContextValue {
   // investor actions
   submitOffer: (
     input: Omit<Offer, 'id' | 'status' | 'createdAt'>,
-  ) => Promise<{ ok: boolean; error?: string }>
+  ) => Promise<{ ok: boolean; error?: string; offerId?: string }>
   submitShowing: (
     input: Omit<ShowingRequest, 'id' | 'status' | 'createdAt' | 'preferredTime' | 'preferredAt'> & {
       /** "YYYY-MM-DD", interpreted as a Detroit calendar date. */
@@ -380,7 +380,7 @@ function mergePrivate(properties: Property[], privateRows: any[]): Property[] {
 async function postLead(
   path: string,
   input: unknown,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; offerId?: string }> {
   try {
     const res = await fetch(path, {
       method: 'POST',
@@ -391,7 +391,8 @@ async function postLead(
       const data = (await res.json().catch(() => null)) as { error?: string } | null
       return { ok: false, error: data?.error || 'Something went wrong. Please try again.' }
     }
-    return { ok: true }
+    const data = (await res.json().catch(() => null)) as { offerId?: string } | null
+    return { ok: true, offerId: data?.offerId }
   } catch {
     return { ok: false, error: 'Network error. Please try again.' }
   }
@@ -761,7 +762,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           [input.propertyId]: Number(countRow.offer_count) || 0,
         }))
       }
-      return { ok: true }
+      return { ok: true, offerId: res.offerId }
     },
     [supabase],
   )
@@ -937,8 +938,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [supabase],
   )
 
-  /** Admin-only: permanently deletes one offer via the server route (admin +
-   *  RLS enforced there), then removes it locally. */
+  /** Admin-only: atomically deletes an offer and any eligible linked unsigned
+   *  purchase agreement via the server route, then removes it locally. */
   const deleteOffer = useCallback<StoreContextValue['deleteOffer']>(async (id) => {
     try {
       const res = await fetch(`/api/admin/offers/${id}`, { method: 'DELETE' })

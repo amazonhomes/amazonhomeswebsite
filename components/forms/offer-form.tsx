@@ -75,24 +75,13 @@ export function OfferForm({
       toast.error(res.error ?? 'Could not submit your offer.')
       return
     }
-    toast.success('Offer submitted', {
-      description: currentUser
-        ? 'Track its status anytime from My Offers in your account.'
-        : `Our team will follow up on your offer for ${property.address}.`,
-      // Signed-in investors get a direct path to track the offer they just made.
-      action: currentUser
-        ? {
-            label: 'View My Offers',
-            onClick: () => router.push('/account/offers'),
-          }
-        : undefined,
-    })
-    setAmount('')
-    setNotes('')
-    setPurchaseMethod(null)
-    setPurchaseMethodOther('')
-    setSpecialTerms('')
-    onDone?.()
+  if (!res.offerId) {
+      toast.error('Your offer is saved as awaiting signature, but we could not open its agreement. Please try again.')
+      return
+    }
+  
+    router.push(`/account/agreements/review?offerId=${encodeURIComponent(res.offerId)}`)
+    
   }
 
   return (
@@ -211,8 +200,8 @@ export function OfferForm({
           rows={2}
         />
       </div>
-      <Button type="submit" size="lg">
-        Submit Offer
+     <Button type="submit" size="lg" disabled={submitting}>
+        Next
       </Button>
     </form>
   )

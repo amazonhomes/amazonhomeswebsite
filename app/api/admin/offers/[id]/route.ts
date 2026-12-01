@@ -7,12 +7,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /**
  * DELETE /api/admin/offers/[id] — permanently delete ONE offer.
  *
- * Authorization is enforced twice: `requireAdmin()` re-derives the admin role
- * (and aal2 MFA) from the session cookie, and the delete runs through the
- * caller's cookie-bound client so the `offers_admin_delete` RLS policy
- * (`is_admin()`) is applied by Postgres too. No service-role key is used.
- * Nothing else is touched: no foreign keys reference offers, the offer-count
- * and audit triggers fire on their own.
+ * `requireAdmin()` verifies the session role and aal2 MFA; the database RPC
+ * repeats those checks and atomically deletes only eligible pending unsigned
+ * built-in purchase agreements before deleting the offer. No service-role key
+ * is used. Signed, stored, external, or otherwise ineligible agreements block
+ * deletion and remain intact.
  */
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const guard = await requireAdmin()
@@ -29,14 +28,33 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: 'Too many attempts. Please try again later.' }, { status: 429 })
   }
 
-  const { data, error } = await ctx.supabase.from('offers').delete().eq('id', id).select('id')
+  const { data: deletedAgreements, error } = await ctx.supabase.rpc(
+    'admin_delete_offer_with_unsigned_agreements',
+    { p_offer_id: id },
+  )
+
   if (error) {
     console.error('[admin/offers] delete failed', { id, code: error.code, message: error.message })
+    if (error.code === 'P0002') {
+      return NextResponse.json({ error: 'This offer no longer exists.' }, { status: 404 })
+    }
+    if (error.code === 'P0001') {
+      return NextResponse.json(
+        {
+          error:
+            'This offer has an agreement that cannot be deleted automatically. No records were changed.',
+        },
+        { status: 409 },
+      )
+    }
+    if (error.code === '42501') {
+      return NextResponse.json(
+        { error: 'Admin access with two-factor verification is required.' },
+        { status: 403 },
+      )
+    }
     return NextResponse.json({ error: 'Unable to delete this offer.' }, { status: 500 })
   }
-  if (!data || data.length === 0) {
-    return NextResponse.json({ error: 'This offer no longer exists.' }, { status: 404 })
-  }
 
-  return NextResponse.json({ ok: true })
+  return NextResponse.json({ ok: true, deletedAgreements })
 }

@@ -414,6 +414,7 @@ function OfferDetailDialog({
  * without fabricating timestamps for each step.
  */
 function OfferTimeline({ status }: { status: Offer['status'] }) {
+  const submitted = status !== 'pending_signature'
   const reviewed =
     status === 'reviewed' || status === 'accepted' || status === 'declined'
   const decided = status === 'accepted' || status === 'declined'
@@ -422,6 +423,7 @@ function OfferTimeline({ status }: { status: Offer['status'] }) {
     label: string
     state: 'done' | 'failed' | 'pending'
   }[] = [
+    { label: 'Offer Submitted', state: submitted ? 'done' : 'pending' },
     { label: 'Offer Submitted', state: 'done' },
     { label: 'Under Review', state: reviewed ? 'done' : 'pending' },
     {

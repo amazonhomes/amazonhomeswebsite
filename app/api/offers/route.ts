@@ -1,9 +1,9 @@
-import { NextResponse, after } from 'next/server'
+import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { notifyTeamOfLead } from '@/lib/lead-email'
+
 import { checkRateLimit, clientIp } from '@/lib/rate-limit'
 import { validatePhoneField } from '@/lib/phone'
-import { parsePurchaseMethod, purchaseMethodLabel } from '@/lib/rehab'
+import { parsePurchaseMethod } from '@/lib/rehab'
 
 /**
  * Offer submission endpoint.
@@ -110,7 +110,7 @@ export async function POST(req: Request) {
     )
   }
 
-  const { error } = await supabase.from('offers').insert({
+ const { data: insertedOffer, error } = await supabase.from('offers').insert({
     property_id: propertyId,
     user_id: userId,
     name,
@@ -125,28 +125,13 @@ export async function POST(req: Request) {
     purchase_method: purchaseMethod,
     purchase_method_other: purchaseMethodOther || null,
     special_terms: specialTerms || null,
-  })
+    status: 'pending_signature',
+  }).select('id').single()
 
   if (error) {
     console.log('[v0] Offer insert failed:', error.message)
     return NextResponse.json({ ok: false, error: 'Could not submit your offer.' }, { status: 400 })
   }
 
-  const origin = new URL(req.url).origin
-  after(() =>
-    notifyTeamOfLead(supabase, origin, {
-      type: 'offer',
-      name,
-      email,
-      phone: phoneCheck.value || null,
-      company: str(body.company, MAX.text) || null,
-      propertyId,
-      amount: Math.round(amountRaw),
-      message: notes || null,
-      purchaseMethod: purchaseMethodLabel(purchaseMethod, purchaseMethodOther),
-      specialTerms: specialTerms || null,
-    }),
-  )
-
-  return NextResponse.json({ ok: true })
+  return NextResponse.json({ ok: true, offerId: insertedOffer.id })
 }

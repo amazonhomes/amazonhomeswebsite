@@ -94,7 +94,7 @@ export interface Offer {
   purchaseMethod: PurchaseMethod | null
   purchaseMethodOther: string | null
   specialTerms: string | null
-  status: 'new' | 'reviewed' | 'accepted' | 'declined'
+  status: 'pending_signature' | 'new' | 'reviewed' | 'accepted' | 'declined'
   createdAt: string
 }
 

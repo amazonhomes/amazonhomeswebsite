@@ -192,12 +192,14 @@ export function OfferDetailsDialog({
             </DialogDescription>
           </DialogHeader>
           <div className={BODY_CLASS}>
-            <StatusControl
-              id="offer-detail-status"
-              value={offer.status}
-              options={statusOptions}
-              onChange={(v) => onStatusChange(v as Offer['status'])}
-            />
+            {offer.status !== 'pending_signature' && (
+              <StatusControl
+                id="offer-detail-status"
+                value={offer.status}
+                options={statusOptions}
+                onChange={(v) => onStatusChange(v as Offer['status'])}
+              />
+            )}
             <dl className="grid gap-4 sm:grid-cols-2">
               <Field label="Offer amount">
                 <span className="text-lg font-semibold tabular-nums">

@@ -267,7 +267,7 @@ function AdminDashboard() {
       title: 'Delete offer?',
       description: `This permanently deletes the ${formatCurrency(o.amount)} offer from ${o.name} on ${
         propertyMap[o.propertyId]?.address ?? 'this property'
-      }. This can't be undone.`,
+      } and any eligible pending, unsigned built-in purchase agreement. Other linked agreements must be deleted from Agreement history first. This can't be undone.`, 
       confirmLabel: 'Delete offer',
       destructive: true,
       onConfirm: async () => {
@@ -851,6 +851,16 @@ const messageOffer = (o: Offer) =>
                     headClassName: 'hidden md:table-cell',
                     cellClassName: 'hidden md:table-cell max-w-64 align-top text-xs',
                     cell: (o) => <OfferTermsCell offer={o} />,
+                  },
+                  {
+                    key: 'status',
+                    header: 'Status',
+                    cell: (o) =>
+                      o.status === 'pending_signature' ? (
+                        <span className="text-muted-foreground">—</span>
+                      ) : (
+                        <StatusPill status={o.status} />
+                      ),
                   },
                   {
                     key: 'received',
