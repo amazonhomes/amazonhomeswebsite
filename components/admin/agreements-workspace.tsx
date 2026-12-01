@@ -197,41 +197,6 @@ export function AgreementsWorkspace() {
 
   return (
     <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Agreements</h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Prepare purchase agreements for built-in signing. Assignment agreements remain manual drafts, and existing legacy envelopes can still be managed.</p>
-        </div>
-        {hasActiveLegacyEnvelope && <Button variant="outline" onClick={authorize} disabled={authorizing}>
-          {authorizing ? <LoaderCircle className="size-4 animate-spin" /> : <FileSignature className="size-4" />}
-          Reconnect legacy signing
-        </Button>}
-      </section>
-
-      <section className="rounded-xl border border-border bg-card p-5">
-        <h2 className="font-semibold">Prepare an agreement</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Only accepted offers are eligible. Review seller details and every contract term before publishing a purchase agreement. Assignment agreements stay manual.</p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end">
-          <div className="grid gap-2">
-            <Label htmlFor="agreement-offer">Accepted offer</Label>
-            <Select value={selectedOffer} onValueChange={(value) => setSelectedOffer(value ?? '')}>
-              <SelectTrigger id="agreement-offer"><SelectValue placeholder="Choose an offer" /></SelectTrigger>
-              <SelectContent>
-                {acceptedOffers.map((offer) => <SelectItem key={offer.id} value={offer.id}>{propertyById[offer.propertyId]?.address ?? 'Property'} · {offer.name} · ${offer.amount.toLocaleString()}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="agreement-type">Agreement type</Label>
-            <Select value={agreementType} onValueChange={(value) => setAgreementType((value ?? 'purchase') as 'purchase' | 'assignment')}>
-              <SelectTrigger id="agreement-type"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="purchase">Purchase agreement</SelectItem><SelectItem value="assignment" disabled={!completedPurchaseOfferIds.has(selectedOffer)}>Assignment agreement · after purchase signing</SelectItem></SelectContent>
-            </Select>
-          </div>
-          <Button onClick={createDraft} disabled={busy || !selectedOffer}><Plus className="size-4" />Create draft</Button>
-        </div>
-      </section>
-
       {activeDraft && (
         <section className="rounded-xl border border-primary/30 bg-card p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -250,7 +215,7 @@ export function AgreementsWorkspace() {
         <div className="flex items-center justify-between border-b border-border p-4"><div><h2 className="font-semibold">Agreement history</h2><p className="text-sm text-muted-foreground">Drafts, legacy envelopes, and signing status.</p></div><Button variant="ghost" size="icon" aria-label="Refresh agreements" onClick={() => mutate()}><RotateCw className="size-4" /></Button></div>
         {isLoading ? <p className="p-5 text-sm text-muted-foreground">Loading agreements…</p> : error ? <p className="p-5 text-sm text-destructive">Agreements could not be loaded.</p> : !data?.agreements.length ? <div className="p-8 text-center"><FileSignature className="mx-auto size-8 text-muted-foreground" /><p className="mt-3 text-sm font-medium">No agreements yet</p><p className="mt-1 text-sm text-muted-foreground">Create a draft above from an accepted offer.</p></div> : <div className="divide-y divide-border">{data.agreements.map((agreement) => <div key={agreement.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="font-medium">{agreement.contract_data?.property_address || 'Agreement draft'}</p><p className="mt-1 text-sm text-muted-foreground">{agreement.agreement_type === 'assignment' ? 'Assignment agreement' : 'Purchase agreement'} · {agreement.contract_data?.buyer_name || agreement.contract_data?.buyer_email || 'Buyer not set'} · {new Date(agreement.created_at).toLocaleDateString()}</p>{agreement.docusign_envelope_id && <p className="mt-1 truncate text-xs text-muted-foreground">Envelope {agreement.docusign_envelope_id}</p>}{agreement.signature && <div className="mt-2 space-y-1 text-xs text-muted-foreground"><p>Electronically signed by {agreement.signature.typed_legal_name} ({agreement.signature.investor_email}) · {new Date(agreement.signature.signed_at).toLocaleString()}</p><p className="break-all">Document SHA-256: {agreement.signature.document_sha256}</p><p className="break-all">Template SHA-256: {agreement.signature.template_sha256}</p><p>Template version: {agreement.signature.agreement_version}</p></div>}</div><div className="flex flex-wrap items-center gap-2"><Badge variant={agreement.status === 'completed' ? 'default' : 'secondary'}>{statusLabel(agreement.status)}</Badge>{(agreement.status === 'draft' || (agreement.status === 'pending_investor' && agreement.agreement_type === 'purchase' && agreement.signing_method === 'built_in')) && <Button size="sm" variant="outline" onClick={() => { setDraftId(agreement.id); setDraftData(agreement.contract_data ?? {}) }}>{agreement.status === 'draft' ? 'Edit draft' : 'Complete agreement'}</Button>}{agreement.status === 'completed' && agreement.agreement_type === 'purchase' && agreement.signing_method === 'built_in' && <Button size="sm" variant="outline" onClick={() => createRevision(agreement.id)} disabled={busy}>Create revised version</Button>}{agreement.signature && <Button size="sm" variant="outline" onClick={() => downloadSignedAgreement(agreement.id)} disabled={downloadingId !== null}>{downloadingId === agreement.id && <LoaderCircle className="size-4 animate-spin" />}Signed PDF</Button>}<Button size="sm" variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => confirmDeleteAgreement(agreement)} disabled={deletingId !== null} aria-label={`Delete agreement for ${agreement.contract_data?.buyer_name || agreement.contract_data?.buyer_email || 'buyer'}`}>{deletingId === agreement.id ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}Delete</Button></div></div>)}</div>}
       </section>
-      <p className="text-xs leading-relaxed text-muted-foreground">Review generated agreements with a qualified Michigan real-estate attorney before use. Built-in purchase signatures are stored privately with an auditable record; legacy envelope status updates still rely on the existing signed webhook configuration.</p>
+      
       {confirmDialog}
     </div>
   )

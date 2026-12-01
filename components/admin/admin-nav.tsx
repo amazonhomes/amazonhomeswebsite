@@ -64,7 +64,7 @@ export const WORKSPACE_NAV: NavItem[] = [
   { kind: 'section', id: 'overview', label: 'Dashboard', icon: LayoutGrid },
   { kind: 'section', id: 'properties', label: 'Properties', icon: Building2 },
   { kind: 'section', id: 'offers', label: 'Offers', icon: LineChart },
-  //{ kind: 'route', id: 'agreements', href: '/admin/agreements', label: 'Agreements', icon: ScrollText },
+  { kind: 'route', id: 'agreements', href: '/admin/agreements', label: 'Agreements', icon: ScrollText },
   {
     kind: 'route',
     id: 'transactions',

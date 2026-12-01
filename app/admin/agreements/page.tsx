@@ -20,13 +20,13 @@ export default function AdminAgreementsPage() {
 
   return (
     <div className="flex min-h-dvh bg-secondary">
-     // <AdminSidebar active="agreements" user={currentUser} onLogout={() => { logout(); router.push('/') }} />
-      //<div className="flex min-w-0 flex-1 flex-col">
-      //  <AdminHeader title="Agreements" />
-       // <AdminMobileNav active="agreements" />
-       // <main className="min-w-0 flex-1 px-4 py-6 sm:px-5 lg:px-6">
-        //  <div className="w-full min-w-0"><AgreementsWorkspace /></div>
-        //</main>
+      <AdminSidebar active="agreements" user={currentUser} onLogout={() => { logout(); router.push('/') }} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <AdminHeader title="Agreements" />
+        <AdminMobileNav active="agreements" />
+        <main className="min-w-0 flex-1 px-4 py-6 sm:px-5 lg:px-6">
+          <div className="w-full min-w-0"><AgreementsWorkspace /></div>
+        </main>
       </div>
     </div>
   )
