@@ -26,7 +26,7 @@ function DocumentField({ data, label, name, owner }: { data: ContractData; label
   return (
     <div className="min-w-0 py-1.5">
       <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
-      <dd className="mt-1 min-h-7 break-words border-b border-dotted border-foreground/40 pb-1 text-sm leading-6">
+      <dd className="mt-1 min-h-7 break-words border-b border-dotted border-foreground/40 pb-1 text-sm font-bold leading-6">
         {content || <span aria-hidden="true">&nbsp;</span>}
       </dd>
       {!content && owner && <p className="mt-1 text-xs text-muted-foreground">Needs completion by {owner}.</p>}
@@ -84,8 +84,14 @@ export function PurchaseAgreementDocument({
 
         <section aria-labelledby="purchase-price-heading" className="flex flex-col gap-3 border-t border-border pt-5">
           <h2 id="purchase-price-heading" className="text-base font-bold">1. PURCHASE PRICE &amp; DEPOSIT</h2>
-          <p className="text-sm leading-7">The total purchase price for the property shall be: $ <span className="inline-block min-w-40 border-b border-dotted border-foreground/50 px-1">{currencyValue(data, 'purchase_price')}</span></p>
-          <p className="text-sm leading-7">Earnest Money Deposit: $ <span className="inline-block min-w-32 border-b border-dotted border-foreground/50 px-1">{currencyValue(data, 'deposit')}</span> to be held by <span className="inline-block min-w-40 border-b border-dotted border-foreground/50 px-1">{value(data, 'deposit_holder')}</span></p>
+          <p className="text-sm leading-7">The total purchase price for the property shall be: $ <span className="inline-block min-w-40 border-b border-dotted border-foreground/50 px-1 font-bold">
+  {currencyValue(data, 'purchase_price')}
+</span></p>
+          <p className="text-sm leading-7">Earnest Money Deposit: $ <span className="inline-block min-w-32 border-b border-dotted border-foreground/50 px-1 font-bold">
+  {currencyValue(data, 'deposit')}
+</span> to be held by <span className="inline-block min-w-40 border-b border-dotted border-foreground/50 px-1 font-bold">
+  {value(data, 'deposit_holder')}
+</span></p>
           {(!value(data, 'deposit') || !value(data, 'deposit_holder')) && <p className="text-xs text-muted-foreground">Deposit amount and holder are pending administrator completion.</p>}
         </section>
 
@@ -97,8 +103,12 @@ export function PurchaseAgreementDocument({
 
         <section aria-labelledby="title-inspection-heading" className="flex flex-col gap-3 border-t border-border pt-5">
           <h2 id="title-inspection-heading" className="text-base font-bold">3. TITLE &amp; INSPECTION</h2>
-          <p className="text-sm leading-7">Buyer and Seller Agree to use <span className="inline-block min-w-48 border-b border-dotted border-foreground/50 px-1">{value(data, 'title_company')}</span> title company for this transaction.</p>
-          <p className="text-sm leading-7">Buyer shall have <span className="inline-block min-w-16 border-b border-dotted border-foreground/50 px-1 text-center">{value(data, 'inspection_days')}</span> days to do an inspection.</p>
+          <p className="text-sm leading-7">Buyer and Seller Agree to use <span className="inline-block min-w-48 border-b border-dotted border-foreground/50 px-1 font-bold">
+  {value(data, 'title_company')}
+</span> title company for this transaction.</p>
+          <p className="text-sm leading-7">Buyer shall have <span className="inline-block min-w-16 border-b border-dotted border-foreground/50 px-1 text-center font-bold">
+  {value(data, 'inspection_days')}
+</span> days to do an inspection.</p>
           {(!value(data, 'title_company') || !value(data, 'inspection_days')) && <p className="text-xs text-muted-foreground">Title company and inspection period are pending administrator completion.</p>}
         </section>
 
@@ -142,24 +152,39 @@ export function PurchaseAgreementDocument({
           <p className="text-sm leading-7">Any signature on this Agreement delivered by email or other electronic transmission will be deemed valid and binding as if an original signature had been provided.</p>
         </section>
 
-        <section aria-labelledby="other-conditions-heading" className="flex flex-col gap-3 border-t border-border pt-5">
-          <h2 id="other-conditions-heading" className="text-base font-bold">12. Other Conditions (if any):</h2>
-          <p className="min-h-16 whitespace-pre-wrap border-b border-dotted border-foreground/40 pb-2 text-sm leading-7">{value(data, 'additional_terms')}</p>
-        </section>
+     <section aria-labelledby="other-conditions-heading" className="flex flex-col gap-3 border-t border-border pt-5">
+  <h2 id="other-conditions-heading" className="text-base font-bold">
+    12. Other Conditions (if any):
+  </h2>
+  <p className="min-h-16 whitespace-pre-wrap border-b border-dotted border-foreground/40 pb-2 text-sm font-bold leading-7">
+    {value(data, 'additional_terms')}
+  </p>
+</section>
 
         <section aria-label="Agreement signatures" className="flex flex-col gap-6 border-t border-border pt-6">
           <p className="text-sm leading-7">In Witness Whereof, the parties have executed this Purchase Agreement effective as of the date signed below.</p>
           <div className="grid gap-8 sm:grid-cols-2">
             <div className="flex flex-col gap-2 text-sm">
               <p className="font-bold">SELLER:</p>
-              <p>X _________________________________</p>
+              <div className="flex flex-col gap-0">
+                
+  <p className="m-0 leading-5" >
+  <span className="font-bold">{value(data, 'seller_name') || 'Amazon Homes'}</span>
+  </p>
+  <span className="w-64 border-b border-foreground" />
+</div>
               <p>Printed Name: <span className="inline-block min-w-24 border-b border-dotted border-foreground/40">{value(data, 'seller_name')}</span></p>
               <p>Date: <span className="inline-block min-w-24 border-b border-dotted border-foreground/40" aria-label="Seller signature date" /></p>
             </div>
             <div className="flex flex-col gap-2 text-sm">
               <p className="text-sm leading-7">The undersigned purchaser hereby acknowledges the receipt of Seller&apos;s signed acceptance of the foregoing Purchase Agreement.</p>
               <p className="font-bold">BUYER:</p>
-              <p>X _________________________________</p>
+              <div className="w-64">
+  <p className="m-0 text-sm leading-5 font-bold">
+    {legalName || value(data, 'buyer_name')}
+  </p>
+  <div className="border-b border-foreground" />
+</div>
               <p>Printed Name: <span className="inline-block min-w-24 border-b border-dotted border-foreground/40">{legalName}</span></p>
               {hasCompanyBuyer ? (readOnly ? (
                 <p>Its: <span className="inline-block min-w-24 border-b border-dotted border-foreground/40">{buyerCapacity}</span></p>

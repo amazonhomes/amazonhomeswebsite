@@ -108,8 +108,8 @@ export function PurchaseAgreementReview({ offerId = '', agreementId = '' }: { of
       <section className="mx-auto w-full max-w-4xl overflow-hidden rounded-lg border border-border bg-card shadow-sm">
         <header className="flex flex-col gap-2 border-b border-border px-5 py-5 sm:px-8">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Purchase and Sale Agreement</p>
-          <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">Review your agreement</h1>
-          <p className="text-sm leading-relaxed text-muted-foreground">Review the agreement below. Available offer and property information is prefilled. Any remaining seller or administrator information is marked as pending completion and does not prevent you from signing.</p>
+          <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">Review Your Offer Agreement</h1>
+          <p className="text-sm leading-relaxed text-muted-foreground">Review and sign the Purchase Agreement to move forward with your offer. below. Available offer and property information is prefilled.</p>
         </header>
         <form onSubmit={signAgreement} className="flex flex-col">
           <PurchaseAgreementDocument data={data.contractData} legalName={legalName} buyerCapacity={buyerCapacity} onBuyerCapacityChange={setBuyerCapacity} agreementDate={data.agreementDate} />

@@ -75,20 +75,18 @@ export function OfferForm({
       toast.error(res.error ?? 'Could not submit your offer.')
       return
     }
-  if (!res.offerId) {
+    if (!res.offerId) {
       toast.error('Your offer is saved as awaiting signature, but we could not open its agreement. Please try again.')
       return
     }
-  
     router.push(`/account/agreements/review?offerId=${encodeURIComponent(res.offerId)}`)
-    
   }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="offer-name">Full Name</Label>
+          <Label htmlFor="offer-name">Full name</Label>
           <Input id="offer-name" value={name} onChange={(e) => setName(e.target.value)} required />
         </div>
         <div className="flex flex-col gap-1.5">
@@ -131,7 +129,7 @@ export function OfferForm({
         </div>
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="offer-amount">Offer Amount</Label>
+        <Label htmlFor="offer-amount">Offer amount (USD)</Label>
         <Input
           id="offer-amount"
           inputMode="numeric"
@@ -146,7 +144,7 @@ export function OfferForm({
         />
       </div>
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1.5 text-sm font-medium leading-none">Method Of Purchase</legend>
+        <legend className="mb-1.5 text-sm font-medium leading-none">Method of purchase</legend>
         <div className="grid grid-cols-3 gap-2">
           {PURCHASE_METHODS.map((m) => (
             <label
@@ -168,7 +166,7 @@ export function OfferForm({
         </div>
         {purchaseMethod === 'other' && (
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="offer-purchase-other">Specify Method Of Purchase</Label>
+            <Label htmlFor="offer-purchase-other">Specify method of purchase</Label>
             <Input
               id="offer-purchase-other"
               value={purchaseMethodOther}
@@ -181,7 +179,7 @@ export function OfferForm({
         )}
       </fieldset>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="offer-special-terms">Special Terms</Label>
+        <Label htmlFor="offer-special-terms">Special terms</Label>
         <Textarea
           id="offer-special-terms"
           value={specialTerms}
@@ -200,7 +198,7 @@ export function OfferForm({
           rows={2}
         />
       </div>
-     <Button type="submit" size="lg" disabled={submitting}>
+      <Button type="submit" size="lg" disabled={submitting}>
         Next
       </Button>
     </form>

@@ -29,10 +29,10 @@ export async function POST(request: Request) {
     if (!agreement || agreement.agreement_type !== 'purchase' || agreement.signing_method !== 'built_in') {
       return NextResponse.json({ error: 'Agreement not found for this account.' }, { status: 404 })
     }
-   const signature = agreement.status === 'completed'
+    const signature = agreement.status === 'completed'
       ? await signatureDetails(agreement.id, agreement.investor_signed_at)
       : { signedAt: null, typedLegalName: null }
-     return NextResponse.json({ agreementId: agreement.id, status: agreement.status, contractData: agreement.contract_data ?? {}, agreementDate: agreement.created_at, ...signature })
+    return NextResponse.json({ agreementId: agreement.id, status: agreement.status, contractData: agreement.contract_data ?? {}, agreementDate: agreement.created_at, ...signature })
   }
   if (typeof body.offerId !== 'string' || !UUID_RE.test(body.offerId)) {
     return NextResponse.json({ error: 'A valid offer is required.' }, { status: 400 })
@@ -59,18 +59,23 @@ export async function POST(request: Request) {
       : { signedAt: null, typedLegalName: null }
     return NextResponse.json({ agreementId: existing.id, status: existing.status, contractData: existing.contract_data ?? {}, agreementDate: existing.created_at, ...signature })
   }
-    const propertyAddress = [property.address, property.city, [property.state, property.zip].filter(Boolean).join(' ')]
+
+  const propertyAddress = [property.address, property.city, [property.state, property.zip].filter(Boolean).join(' ')]
     .filter(Boolean)
     .join(', ')
-
   const contractData = {
-     seller_name: '', seller_email: '',
-    
+    seller_name: 'Amazon Homes', seller_email: '',
+    buyer_name: offer.company || offer.name || '', buyer_email: offer.email ?? '',
     buyer_company: offer.company ?? '', buyer_phone: offer.phone ?? '',
-  
+    property_address: propertyAddress,
     legal_description: '',
-    purchase_price: String(offer.amount ?? ''), deposit: '', deposit_holder: '', closing_date: '',
-   inspection_days: '', title_company: '', additional_terms: offer.special_terms ?? '',
+    purchase_price: String(offer.amount ?? ''), deposit: '', deposit_holder: 'Speedy Title', closing_date: '',
+    inspection_days: '1', title_company: 'Speedy', additional_terms: offer.special_terms?.trim() || [
+  'Property sold as-is.',
+  'Vacant at closing.',
+  'Buyer shall pay closing costs.',
+  'Buyer to be granted a final walkthrough prior to closing.',
+].join('\n'),
   }
   const { data: agreement, error } = await admin.from('agreements').insert({
     offer_id: offer.id,
@@ -83,19 +88,19 @@ export async function POST(request: Request) {
     agreement_version: PURCHASE_AGREEMENT_VERSION,
     contract_data: contractData,
     created_by: null,
- }).select('id,status,contract_data,created_at').single()
-
+  }).select('id,status,contract_data,created_at').single()
 
   if (error || !agreement) {
     const { data: concurrent } = await admin.from('agreements')
-       .select('id,status,contract_data,created_at,investor_signed_at').eq('offer_id', offer.id).eq('agreement_type', 'purchase').eq('signing_method', 'built_in').maybeSingle()
+      .select('id,status,contract_data,created_at,investor_signed_at').eq('offer_id', offer.id).eq('agreement_type', 'purchase').eq('signing_method', 'built_in').maybeSingle()
     if (concurrent) {
       const signature = concurrent.status === 'completed'
         ? await signatureDetails(concurrent.id, concurrent.investor_signed_at)
         : { signedAt: null, typedLegalName: null }
-      return NextResponse.json({ agreementId: concurrent.id, status: concurrent.status, contractData: concurrent.contract_data ?? {}, ...signature })
+      return NextResponse.json({ agreementId: concurrent.id, status: concurrent.status, contractData: concurrent.contract_data ?? {}, agreementDate: concurrent.created_at, ...signature })
     }
     return NextResponse.json({ error: 'Unable to prepare your agreement.' }, { status: 500 })
   }
 
-  return NextResponse.json({ agreementId: agreement.id, status: agreement.status, contractData: agreement.contract_data ?? {}, agreementDate: agreement.created_at, signedAt: null, typedLegalName: null }, { status: 201 })}
+  return NextResponse.json({ agreementId: agreement.id, status: agreement.status, contractData: agreement.contract_data ?? {}, agreementDate: agreement.created_at, signedAt: null, typedLegalName: null }, { status: 201 })
+}
