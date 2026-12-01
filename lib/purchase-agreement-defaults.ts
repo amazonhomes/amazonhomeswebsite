@@ -12,6 +12,8 @@ export type PurchaseContractInput = {
   phone?: string | null
   amount?: number | string | null
   specialTerms?: string | null
+  earnestMoney?: number | string | null
+  closingDate?: string | null
   propertyAddress: string
   legalDescription?: string | null
 }
@@ -34,9 +36,9 @@ export function buildPurchaseContractData(input: PurchaseContractInput) {
     property_address: input.propertyAddress,
     legal_description: input.legalDescription ?? '',
     purchase_price: String(input.amount ?? ''),
-    deposit: '',
+    deposit: input.earnestMoney != null ? String(input.earnestMoney) : '',
     deposit_holder: 'Speedy Title',
-    closing_date: '',
+    closing_date: input.closingDate?.trim() ?? '',
     inspection_days: '1',
     title_company: 'Speedy',
     additional_terms: input.specialTerms?.trim() || DEFAULT_ADDITIONAL_TERMS,

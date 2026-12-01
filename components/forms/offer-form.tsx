@@ -23,6 +23,8 @@ export function OfferForm({
   const { currentUser, submitOffer } = useStore()
   const router = useRouter()
   const [amount, setAmount] = useState('')
+  const [earnestMoney, setEarnestMoney] = useState('')
+  const [closingDate, setClosingDate] = useState('')
   const [notes, setNotes] = useState('')
   const [purchaseMethod, setPurchaseMethod] = useState<PurchaseMethod | null>(null)
   const [purchaseMethodOther, setPurchaseMethodOther] = useState('')
@@ -41,6 +43,19 @@ export function OfferForm({
     const numeric = Number(amount)
     if (!numeric || numeric <= 0) {
       toast.error('Enter a valid offer amount.')
+      return
+    }
+    const earnestNumeric = Number(earnestMoney)
+    if (!earnestNumeric || earnestNumeric <= 0) {
+      toast.error('Enter the earnest money amount.')
+      return
+    }
+    if (earnestNumeric > numeric) {
+      toast.error('Earnest money cannot be more than the offer amount.')
+      return
+    }
+    if (!closingDate) {
+      toast.error('Choose a closing date.')
       return
     }
     if (!purchaseMethod) {
@@ -65,6 +80,8 @@ export function OfferForm({
       email,
       phone: phoneCheck.value,
       amount: numeric,
+      earnestMoney: earnestNumeric,
+      closingDate,
       notes,
       purchaseMethod,
       purchaseMethodOther: purchaseMethod === 'other' ? purchaseMethodOther.trim() : null,
@@ -143,6 +160,31 @@ export function OfferForm({
           required
         />
       </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="offer-earnest-money">Earnest Money Deposit (USD)</Label>
+          <Input
+            id="offer-earnest-money"
+            inputMode="numeric"
+            value={earnestMoney ? `$${Number(earnestMoney).toLocaleString('en-US')}` : ''}
+            onChange={(e) => setEarnestMoney(e.target.value.replace(/\D/g, ''))}
+            placeholder="$5,000"
+            aria-label="Earnest Money Deposit in US dollars"
+            required
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="offer-closing-date">Closing Date</Label>
+          <Input
+            id="offer-closing-date"
+            type="date"
+            value={closingDate}
+            min={new Date().toLocaleDateString('en-CA')}
+            onChange={(e) => setClosingDate(e.target.value)}
+            required
+          />
+        </div>
+      </div>
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1.5 text-sm font-medium leading-none">Method of purchase</legend>
         <div className="grid grid-cols-3 gap-2">
@@ -184,7 +226,7 @@ export function OfferForm({
           id="offer-special-terms"
           value={specialTerms}
           onChange={(e) => setSpecialTerms(e.target.value)}
-          placeholder="Optional: close timeline, contingencies, earnest money…"
+          placeholder="Optional: contingencies or other terms…"
           rows={3}
         />
       </div>

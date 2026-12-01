@@ -5,6 +5,8 @@ import { validatePhoneField } from '@/lib/phone'
 import { parsePurchaseMethod } from '@/lib/rehab'
 import { createOfferDraft, offerDraftsAvailable } from '@/lib/offer-drafts'
 import { buildPurchaseContractData } from '@/lib/purchase-agreement-defaults'
+import { isValidAgreementDate } from '@/lib/purchase-agreement-fields'
+import { detroitDayKey } from '@/lib/timezone'
 
 /**
  * Offer preparation endpoint.
@@ -72,6 +74,28 @@ export async function POST(req: Request) {
       { status: 400 },
     )
   }
+  const earnestMoneyRaw = Number(body.earnestMoney)
+  if (!Number.isFinite(earnestMoneyRaw) || earnestMoneyRaw <= 0) {
+    return NextResponse.json({ ok: false, error: 'Enter a valid earnest money amount.' }, { status: 400 })
+  }
+  const earnestMoney = Math.round(earnestMoneyRaw)
+  if (earnestMoney > Math.round(amountRaw)) {
+    return NextResponse.json(
+      { ok: false, error: 'Earnest money cannot be more than the offer amount.' },
+      { status: 400 },
+    )
+  }
+
+  const closingDate = str(body.closingDate, 10)
+  const today = detroitDayKey()
+  const latestClosing = `${Number(today.slice(0, 4)) + 3}${today.slice(4)}`
+  if (!isValidAgreementDate(closingDate) || closingDate < today || closingDate > latestClosing) {
+    return NextResponse.json(
+      { ok: false, error: 'Choose a closing date that is today or later, within the next 3 years.' },
+      { status: 400 },
+    )
+  }
+
   const specialTerms = str(body.specialTerms, MAX.notes)
   const notes = str(body.notes, MAX.notes)
 
@@ -151,6 +175,8 @@ export async function POST(req: Request) {
         phone,
         amount,
         specialTerms,
+        earnestMoney,
+        closingDate,
         propertyAddress,
       }),
     })
