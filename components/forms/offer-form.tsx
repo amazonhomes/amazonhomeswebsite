@@ -146,7 +146,7 @@ export function OfferForm({
         </div>
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="offer-amount">Offer amount (USD)</Label>
+        <Label htmlFor="offer-amount">Offer Amount (USD)</Label>
         <Input
           id="offer-amount"
           inputMode="numeric"
