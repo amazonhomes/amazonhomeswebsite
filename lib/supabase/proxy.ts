@@ -1,6 +1,8 @@
 import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
 
+const INVESTOR_SESSION_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000
+
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
@@ -33,8 +35,32 @@ export async function updateSession(request: NextRequest) {
   // A simple mistake could make it very hard to debug issues with users being
   // randomly logged out.
   const {
-    data: { user },
+    data: { user: verifiedUser },
   } = await supabase.auth.getUser()
+  let user = verifiedUser
+
+  // Non-admin sessions last 14 days from the last real sign-in, with no idle
+  // logout. last_sign_in_at only changes on an actual sign-in, not on token
+  // refresh, so it is a stable anchor for the cap. Admin sessions are exempt
+  // here; they keep their own stricter handling. The role lookup runs only once
+  // a session is past the cap, so ordinary requests pay no extra query.
+  if (user?.last_sign_in_at) {
+    const signedInAt = Date.parse(user.last_sign_in_at)
+    if (Number.isFinite(signedInAt) && Date.now() - signedInAt > INVESTOR_SESSION_MAX_AGE_MS) {
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle()
+      // On a lookup error, leave the session alone and retry on the next
+      // request rather than signing out an admin because of a transient failure.
+      if (!profileError && profile?.role !== "admin") {
+        // "local" ends only this browser's session, not the user's other devices.
+        await supabase.auth.signOut({ scope: "local" })
+        user = null
+      }
+    }
+  }
 
   // Gate the admin dashboard server-side so it cannot be reached by direct URL.
   if (request.nextUrl.pathname.startsWith("/admin")) {

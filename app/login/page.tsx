@@ -18,7 +18,6 @@ export default function LoginPage() {
   const params = useSearchParams()
   const explicitRedirect = params.get('redirect')
   const redirect = explicitRedirect || '/properties'
-  const timedOut = params.get('timeout') === '1'
   const { login } = useStore()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -56,16 +55,7 @@ export default function LoginPage() {
         <p className="mt-2 text-muted-foreground">
           Log in to view protected photos, financials, and manage your offers.
         </p>
-
-        {timedOut && (
-          <p
-            role="status"
-            className="mt-6 rounded-md border border-border bg-secondary px-4 py-3 text-sm text-muted-foreground"
-          >
-            You were logged out due to inactivity for your security.
-          </p>
-        )}
-
+        
         <form onSubmit={handleSubmit} className="mt-8 flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="email">Email</Label>
