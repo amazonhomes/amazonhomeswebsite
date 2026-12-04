@@ -2,22 +2,36 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import useSWR from 'swr'
+import useSWR, { useSWRConfig } from 'swr'
 import { ImageOff, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { isPrivateStoragePath } from '@/lib/property-images'
+import {
+  isPrivateStoragePath,
+  publicImageVariantUrl,
+  type ImageVariant,
+} from '@/lib/property-images'
+
+// The route signs for 10 minutes; stop reusing a URL a minute before it expires.
+const SIGNED_URL_REUSE_MS = 9 * 60 * 1000
+
+type SignedUrl = { url: string; expiresAt: number }
 
 // Throw on failure (rather than resolving null) so SWR treats it as an error
 // and applies its bounded retry instead of caching a permanent miss.
-async function fetchSignedUrl(url: string): Promise<string> {
+async function fetchSignedUrl(url: string): Promise<SignedUrl> {
   const res = await fetch(url)
   if (!res.ok) throw new Error(`Signed URL request failed: ${res.status}`)
   const data = (await res.json().catch(() => null)) as { url?: string } | null
   if (!data?.url) throw new Error('Signed URL missing from response')
-  return data.url
+ return { url: data.url, expiresAt: Date.now() + SIGNED_URL_REUSE_MS }
 }
-
+function signedUrlKey(propertyId: string, path: string, variant: ImageVariant) {
+  const base = `/api/property-images/signed-url?propertyId=${encodeURIComponent(
+    propertyId,
+  )}&path=${encodeURIComponent(path)}`
+  return variant === 'full' ? base : `${base}&variant=${variant}`
+}
 // Shared across every instance (main photo, thumbnails, viewer, preloaders) so
 // an image that finished loading anywhere never shows a spinner again.
 const loadedImageKeys = new Set<string>()
@@ -34,6 +48,7 @@ export function LockedImage({
   priority = false,
   fit = 'cover',
   tone = 'light',
+   variant = 'display',
 }: {
   src: string
   alt: string
@@ -53,11 +68,15 @@ export function LockedImage({
   fit?: 'cover' | 'contain'
   /** `dark` styles the loading and fallback states for the black fullscreen viewer. */
   tone?: 'light' | 'dark'
+  /** Rendition to load: small `thumb`, page-size `display`, or the `full` original. */
+  variant?: ImageVariant
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const { cache } = useSWRConfig()
   const [isNearViewport, setIsNearViewport] = useState(!deferSignedUrl)
   const [failedSignedUrl, setFailedSignedUrl] = useState<string | null>(null)
   const [failedPublicSrc, setFailedPublicSrc] = useState<string | null>(null)
+  const [failedVariantSrc, setFailedVariantSrc] = useState<string | null>(null)
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
 
   useEffect(() => {
@@ -86,41 +105,68 @@ export function LockedImage({
   }, [deferSignedUrl])
 
   const isProtectedPrivatePath = !locked && isPrivateStoragePath(src)
+   const canTransform =
+    !locked && (isProtectedPrivatePath || publicImageVariantUrl(src, variant) !== src)
+  // A rendition that fails to load falls back to the original for that photo.
+  const activeVariant: ImageVariant =
+    variant !== 'full' && canTransform && failedVariantSrc !== src ? variant : 'full'
   const shouldLoadSignedUrl = !deferSignedUrl || isNearViewport
   const needsSignedUrl = isProtectedPrivatePath && Boolean(propertyId) && shouldLoadSignedUrl
-  const { data: signedUrl, error: signedUrlError, mutate } = useSWR(
-    needsSignedUrl
-      ? `/api/property-images/signed-url?propertyId=${encodeURIComponent(
-          propertyId as string,
-        )}&path=${encodeURIComponent(src)}`
-      : null,
+  const {
+    data: signed,
+    error: signedUrlError,
+    mutate,
+  } = useSWR(
+    needsSignedUrl ? signedUrlKey(propertyId as string, src, activeVariant) : null,
     fetchSignedUrl,
-    { revalidateOnFocus: false, refreshInterval: 8 * 60 * 1000, errorRetryCount: 2 },
+    {
+      revalidateOnFocus: false,
+      // Reuse a cached signed URL on remount while it is still valid.
+      revalidateIfStale: false,
+      dedupingInterval: 60_000,
+      refreshInterval: 8 * 60 * 1000,
+      errorRetryCount: 2,
+    },
   )
+   const signedIsFresh = Boolean(signed && signed.expiresAt > Date.now())
+  const signedUrl = signedIsFresh ? signed?.url : undefined
+
+  useEffect(() => {
+    if (signed && !signedIsFresh) void mutate()
+  }, [signed, signedIsFresh, mutate])
+
+  const fallBackToOriginal = () => {
+    if (activeVariant === 'full') return false
+    setFailedVariantSrc(src)
+    return true
+  }
 
   // If a signed URL fails to load (e.g. it expired while the tab slept),
-  // re-sign exactly once per URL. A genuinely missing object falls back to a
-  // quiet unavailable state instead of looping on fresh tokens.
   const resignedPaths = useRef(new Set<string>())
+  const publicSrc = locked
+    ? previewUrl || '/placeholder.svg'
+    : publicImageVariantUrl(src || '/placeholder.svg', activeVariant)
   const handleImageError = () => {
     if (!isProtectedPrivatePath) {
-      setFailedPublicSrc(locked ? previewUrl || '/placeholder.svg' : src || '/placeholder.svg')
+     if (fallBackToOriginal()) return
+      setFailedPublicSrc(publicSrc)
       return
     }
-    if (!needsSignedUrl || !signedUrl || resignedPaths.current.has(src)) {
+     const resignKey = `${activeVariant}:${src}`
+    if (!signedUrl || resignedPaths.current.has(resignKey)) {
+      if (fallBackToOriginal()) return
       if (signedUrl) setFailedSignedUrl(signedUrl)
       return
     }
-    resignedPaths.current.add(src)
+    resignedPaths.current.add(resignKey)
     setFailedSignedUrl(signedUrl)
     void mutate()
-      .then((freshUrl) => {
-        if (freshUrl && freshUrl !== signedUrl) setFailedSignedUrl(null)
+      .then((fresh) => {
+        if (fresh && fresh.url !== signedUrl) setFailedSignedUrl(null)
       })
       .catch(() => undefined)
   }
 
-  const publicSrc = locked ? previewUrl || '/placeholder.svg' : src || '/placeholder.svg'
   const displaySrc = isProtectedPrivatePath
     ? signedUrl && signedUrl !== failedSignedUrl
       ? signedUrl
@@ -137,8 +183,29 @@ export function LockedImage({
     isProtectedPrivatePath && Boolean(propertyId) && !displaySrc && !signedUrlError
 // Private originals are keyed by storage path, not the signed URL, so the
   // periodic token refresh swaps the image in place without a spinner.
-  const loadKey = displaySrc ? (isProtectedPrivatePath ? `private:${src}` : displaySrc) : null
+   const loadKey = displaySrc
+    ? isProtectedPrivatePath
+      ? `private:${activeVariant}:${src}`
+      : displaySrc
+    : null
   const isLoaded = loadKey !== null && (loadedKey === loadKey || loadedImageKeys.has(loadKey))
+
+  // While the full original downloads, show the page-size rendition if it has
+  // already loaded, so fullscreen opens instantly and sharpens in place.
+  let placeholderSrc: string | null = null
+  if (variant === 'full' && !locked && !privateImageUnavailable) {
+    if (isProtectedPrivatePath) {
+      if (propertyId && loadedImageKeys.has(`private:display:${src}`)) {
+        const cached = cache.get(signedUrlKey(propertyId, src, 'display'))?.data as
+          | SignedUrl
+          | undefined
+        if (cached && cached.expiresAt > Date.now()) placeholderSrc = cached.url
+      }
+    } else {
+      const displayUrl = publicImageVariantUrl(src, 'display')
+      if (displayUrl !== src && loadedImageKeys.has(displayUrl)) placeholderSrc = displayUrl
+    }
+  }
 
   const markLoaded = () => {
     if (!loadKey) return
@@ -156,12 +223,23 @@ export function LockedImage({
     !privateImageUnavailable &&
     ((displaySrc !== null && !isLoaded) || (isResolvingPrivateImage && shouldLoadSignedUrl))
   const dark = tone === 'dark'
+  const fitClass = fit === 'contain' ? 'object-contain' : 'object-cover'
   return (
     <div
       ref={containerRef}
       aria-busy={isLoading || undefined}
       className={cn('relative overflow-hidden', dark ? 'bg-white/5' : 'bg-muted', className)}
     >
+      {placeholderSrc && (
+        <img
+          src={placeholderSrc}
+          alt=""
+          aria-hidden="true"
+          decoding="async"
+          draggable={false}
+          className={cn('absolute inset-0 size-full select-none', fitClass)}
+        />
+      )}
       {displaySrc ? (
         <img
         ref={checkAlreadyLoaded}
@@ -174,8 +252,8 @@ export function LockedImage({
           fetchPriority={priority ? 'high' : 'auto'}
           draggable={false}
           className={cn(
-            'size-full select-none transition-opacity duration-200',
-            fit === 'contain' ? 'object-contain' : 'object-cover',
+            'relative size-full select-none transition-opacity duration-200',
+            fitClass,
             locked && 'scale-105 blur-xl brightness-95',
             isLoaded ? 'opacity-100' : 'opacity-0',
           )}
@@ -202,7 +280,7 @@ export function LockedImage({
         )
       )}
 
-      {isLoading && !locked && (
+      {isLoading && !locked && !placeholderSrc && (
         <div
           role={compact ? undefined : 'status'}
           className={cn(

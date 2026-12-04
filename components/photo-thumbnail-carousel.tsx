@@ -200,6 +200,7 @@ export function PhotoThumbnailCarousel({
                     previewUrl={photo.previewUrl}
                     propertyId={propertyId}
                     deferSignedUrl={!selected}
+                    variant="thumb"
                     className="pointer-events-none aspect-square w-full"
                     compact
                   />

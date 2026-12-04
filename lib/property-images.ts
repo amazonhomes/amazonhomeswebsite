@@ -27,6 +27,34 @@ async function mapWithConcurrency<T, R>(
   return results
 }
 
+/** `thumb` and `display` are resized WebP renditions from Supabase Image
+ *  Transformations; `full` is the untouched original (fullscreen viewer).
+ *  Sizes are fixed buckets so every surface shares the same CDN-cached file. */
+export type ImageVariant = 'thumb' | 'display' | 'full'
+
+export const IMAGE_VARIANTS = {
+  thumb: { width: 320, height: 320, resize: 'cover', quality: 60 },
+  display: { width: 1280, height: 1280, resize: 'contain', quality: 75 },
+} as const
+
+export function isTransformVariant(value: unknown): value is keyof typeof IMAGE_VARIANTS {
+  return value === 'thumb' || value === 'display'
+}
+
+const PUBLIC_OBJECT_SEGMENT = '/storage/v1/object/public/'
+const PUBLIC_RENDER_SEGMENT = '/storage/v1/render/image/public/'
+
+/** Resized rendition of a public Supabase Storage URL. Anything else (legacy
+ *  `/public` files, data/blob URLs, external hosts) is returned unchanged. */
+export function publicImageVariantUrl(url: string, variant: ImageVariant): string {
+  if (variant === 'full') return url
+  const index = url.indexOf(PUBLIC_OBJECT_SEGMENT)
+  if (index === -1) return url
+  const { width, height, resize, quality } = IMAGE_VARIANTS[variant]
+  const path = url.slice(index + PUBLIC_OBJECT_SEGMENT.length).split('?')[0]
+  return `${url.slice(0, index)}${PUBLIC_RENDER_SEGMENT}${path}?width=${width}&height=${height}&resize=${resize}&quality=${quality}`
+}
+
 /** A protected original is stored as a bare Storage object PATH (no scheme,
  *  no leading slash), e.g. `properties/p-123/uuid.webp`. Anything with a
  *  scheme (`http:`, `data:`, `blob:`) or a leading `/` is a directly usable

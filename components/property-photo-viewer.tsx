@@ -145,6 +145,7 @@ export function PropertyPhotoViewer({
                 previewUrl={photo.previewUrl}
                 propertyId={propertyId}
                 priority
+                variant="full"
                 fit="contain"
                 tone="dark"
                 className="size-full"
@@ -187,7 +188,8 @@ export function PropertyPhotoViewer({
           </button>
         </footer>
 
-        {/* Warm the neighbouring photos (and their signed URLs) so stepping is instant. */}
+         {/* Warm the neighbours' page-size renditions (and signed URLs) so stepping shows
+            a sharp image instantly while the full original streams in. */}
         <div inert aria-hidden="true" className="pointer-events-none absolute size-px overflow-hidden opacity-0">
           {neighborIndexes.map((i) => (
             <LockedImage

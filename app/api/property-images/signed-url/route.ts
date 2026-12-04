@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { IMAGE_VARIANTS, isTransformVariant } from '@/lib/property-images'
 
 const PRIVATE_BUCKET = 'property-images-private'
 const SIGNED_URL_TTL_SECONDS = 600 // 10 minutes
 
 /**
- * GET /api/property-images/signed-url?propertyId=...&path=...
+ * GET /api/property-images/signed-url?propertyId=...&path=...[&variant=thumb|display]
+ *
+ * `variant` requests a resized rendition from a fixed whitelist; omitting it
+ * signs the untouched original.
  *
  * Returns a short-lived signed URL for a protected original stored in the
  * PRIVATE bucket. Security:
@@ -55,9 +59,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
+  const variant = searchParams.get('variant')
+  const transform = isTransformVariant(variant) ? IMAGE_VARIANTS[variant] : undefined
+
   const { data: signed, error: signError } = await supabase.storage
     .from(PRIVATE_BUCKET)
-    .createSignedUrl(path, SIGNED_URL_TTL_SECONDS)
+    .createSignedUrl(path, SIGNED_URL_TTL_SECONDS, transform ? { transform } : undefined)
 
   if (signError || !signed?.signedUrl) {
     return NextResponse.json({ error: 'Could not sign URL' }, { status: 500 })

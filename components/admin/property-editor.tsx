@@ -127,6 +127,7 @@ function SortablePhotoCard({
         locked={false}
         previewUrl={photo.previewUrl}
         propertyId={propertyId}
+        variant="thumb"
         className="aspect-[4/3] w-full"
       />
       {index === 0 && (

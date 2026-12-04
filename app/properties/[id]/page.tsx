@@ -130,25 +130,27 @@ export default function PropertyDetailPage() {
                     className="absolute inset-0 cursor-zoom-in rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   />
                 )}
-                {photoCount > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => stepPhoto(-1)}
-                      aria-label="Previous photo"
-                      className="absolute top-1/2 left-3 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                    >
-                      <ChevronLeft className="size-5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => stepPhoto(1)}
-                      aria-label="Next photo"
-                      className="absolute top-1/2 right-3 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                    >
-                      <ChevronRight className="size-5" />
-                    </button>
-                  </>
+                 {photoCount > 1 && (
+                  <div
+                    inert
+                    aria-hidden="true"
+                    className="pointer-events-none absolute size-px overflow-hidden opacity-0"
+                  >
+                    {Array.from(
+                      new Set([(coverIndex + 1) % photoCount, (coverIndex - 1 + photoCount) % photoCount]),
+                    ).map((i) => (
+                      <LockedImage
+                        key={i}
+                        src={property.photos[i].url}
+                        alt=""
+                        locked={property.photos[i].protected && !isAuthed}
+                        previewUrl={property.photos[i].previewUrl}
+                        propertyId={property.id}
+                        compact
+                        className="size-px"
+                      />
+                    ))}
+                  </div>
                 )}
                 <span className="pointer-events-none absolute bottom-3 left-3 rounded-md bg-black/60 px-2 py-1 text-xs font-medium text-white tabular-nums">
                   {coverIndex + 1} of {photoCount}
