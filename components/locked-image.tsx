@@ -18,6 +18,10 @@ async function fetchSignedUrl(url: string): Promise<string> {
   return data.url
 }
 
+// Shared across every instance (main photo, thumbnails, viewer, preloaders) so
+// an image that finished loading anywhere never shows a spinner again.
+const loadedImageKeys = new Set<string>()
+
 export function LockedImage({
   src,
   alt,
@@ -29,6 +33,7 @@ export function LockedImage({
   deferSignedUrl = false,
   priority = false,
   fit = 'cover',
+  tone = 'light',
 }: {
   src: string
   alt: string
@@ -46,11 +51,14 @@ export function LockedImage({
   priority?: boolean
    /** `contain` letterboxes the whole photo (fullscreen viewer); `cover` crops. */
   fit?: 'cover' | 'contain'
+  /** `dark` styles the loading and fallback states for the black fullscreen viewer. */
+  tone?: 'light' | 'dark'
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [isNearViewport, setIsNearViewport] = useState(!deferSignedUrl)
   const [failedSignedUrl, setFailedSignedUrl] = useState<string | null>(null)
   const [failedPublicSrc, setFailedPublicSrc] = useState<string | null>(null)
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
 
   useEffect(() => {
     if (!deferSignedUrl) {
@@ -127,12 +135,38 @@ export function LockedImage({
     (!isProtectedPrivatePath && publicSrc === failedPublicSrc)
   const isResolvingPrivateImage =
     isProtectedPrivatePath && Boolean(propertyId) && !displaySrc && !signedUrlError
+// Private originals are keyed by storage path, not the signed URL, so the
+  // periodic token refresh swaps the image in place without a spinner.
+  const loadKey = displaySrc ? (isProtectedPrivatePath ? `private:${src}` : displaySrc) : null
+  const isLoaded = loadKey !== null && (loadedKey === loadKey || loadedImageKeys.has(loadKey))
 
+  const markLoaded = () => {
+    if (!loadKey) return
+    loadedImageKeys.add(loadKey)
+    setLoadedKey(loadKey)
+  }
+
+  // Images served from cache (or that finished before hydration) can complete
+  // without React ever seeing onLoad, so check the element directly.
+  const checkAlreadyLoaded = (img: HTMLImageElement | null) => {
+    if (img && img.complete && img.naturalWidth > 0 && !isLoaded) markLoaded()
+  }
+
+  const isLoading =
+    !privateImageUnavailable &&
+    ((displaySrc !== null && !isLoaded) || (isResolvingPrivateImage && shouldLoadSignedUrl))
+  const dark = tone === 'dark'
   return (
-    <div ref={containerRef} className={cn('relative overflow-hidden bg-muted', className)}>
+    <div
+      ref={containerRef}
+      aria-busy={isLoading || undefined}
+      className={cn('relative overflow-hidden', dark ? 'bg-white/5' : 'bg-muted', className)}
+    >
       {displaySrc ? (
         <img
+        ref={checkAlreadyLoaded}
           src={displaySrc}
+          onLoad={markLoaded}
           onError={handleImageError}
           alt={locked ? 'Protected property photo — sign in to view' : alt}
           loading={priority ? 'eager' : 'lazy'}
@@ -140,29 +174,51 @@ export function LockedImage({
           fetchPriority={priority ? 'high' : 'auto'}
           draggable={false}
           className={cn(
-            'size-full select-none',
+            'size-full select-none transition-opacity duration-200',
             fit === 'contain' ? 'object-contain' : 'object-cover',
             locked && 'scale-105 blur-xl brightness-95',
+            isLoaded ? 'opacity-100' : 'opacity-0',
           )}
         />
       ) : (
-        <div
-          aria-label={privateImageUnavailable ? 'Photo unavailable' : 'Loading protected photo'}
-          role="img"
-          className={cn(
-            'flex size-full items-center justify-center bg-muted',
-            isResolvingPrivateImage && shouldLoadSignedUrl && 'animate-pulse',
-          )}
-        >
-         {privateImageUnavailable &&
-            (compact ? (
-              <ImageOff aria-hidden="true" className="size-4 text-muted-foreground" />
+        privateImageUnavailable && (
+          <div
+            role="img"
+            aria-label="Photo unavailable"
+            className={cn(
+              'flex size-full items-center justify-center',
+              dark ? 'text-white/60' : 'text-muted-foreground',
+            )}
+          >
+            {compact ? (
+              <ImageOff aria-hidden="true" className="size-4" />
             ) : (
-              <span className="flex flex-col items-center gap-2 text-sm text-muted-foreground">
+              <span className="flex flex-col items-center gap-2 text-sm">
                 <ImageOff aria-hidden="true" className="size-6" />
                 Photo unavailable
               </span>
-            ))}
+           )}
+          </div>
+        )
+      )}
+
+      {isLoading && !locked && (
+        <div
+          role={compact ? undefined : 'status'}
+          className={cn(
+            'pointer-events-none absolute inset-0 flex items-center justify-center',
+            dark ? 'bg-white/5' : 'bg-muted',
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              'animate-spin rounded-full border-2 border-t-transparent',
+              compact ? 'size-4' : 'size-6',
+              dark ? 'border-white/60' : 'border-muted-foreground/50',
+            )}
+          />
+          {!compact && <span className="sr-only">Loading photo</span>}
         </div>
       )}
       {locked && (

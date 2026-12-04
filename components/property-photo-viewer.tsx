@@ -146,7 +146,8 @@ export function PropertyPhotoViewer({
                 propertyId={propertyId}
                 priority
                 fit="contain"
-                className="size-full bg-transparent"
+                tone="dark"
+                className="size-full"
               />
             </div>
           </div>
