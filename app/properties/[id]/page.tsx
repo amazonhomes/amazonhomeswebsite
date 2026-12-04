@@ -30,7 +30,7 @@ import { OfferCountdown } from '@/components/offer-countdown'
 import { StatusBadge } from '@/components/status-badge'
 import { CopyButton } from '@/components/copy-button'
 import { Button } from '@/components/ui/button'
-import { Link2, MapPinnedIcon } from 'lucide-react'
+import { ImageOff, Link2, MapPinnedIcon } from 'lucide-react'
 import { withUtm } from '@/lib/utm'
 import { useCountdown } from '@/lib/use-countdown'
 import { cn } from '@/lib/utils'
@@ -93,8 +93,8 @@ export default function PropertyDetailPage() {
   const canTransact = property.status === 'available' || property.status === 'under-contract'
   const photoCount = property.photos.length
   const coverIndex = Math.min(activePhoto, Math.max(photoCount - 1, 0))
-  const cover = property.photos[coverIndex]
-  const coverLocked = cover.protected && !isAuthed
+  const cover = property.photos[coverIndex] as (typeof property.photos)[number] | undefined
+  const coverLocked = Boolean(cover?.protected) && !isAuthed
   const stepPhoto = (delta: number) =>
     setActivePhoto((i) => (((i + delta) % photoCount) + photoCount) % photoCount)
 
@@ -112,6 +112,8 @@ export default function PropertyDetailPage() {
         <div className="grid gap-x-8 gap-y-6 lg:grid-cols-[1.6fr_1fr]">
           <div className="flex flex-col gap-6 lg:col-start-1 lg:row-start-1">
             <div className="flex flex-col gap-3">
+              {cover ? (
+              <>
               <div className="relative">
                 <LockedImage
                   src={cover.url}
@@ -182,7 +184,14 @@ export default function PropertyDetailPage() {
                 propertyId={property.id}
                 title={property.address}
               />
-              {!isAuthed && (
+              </>
+              ) : (
+                <div className="flex aspect-[16/10] w-full flex-col items-center justify-center gap-2 rounded-lg bg-muted text-muted-foreground">
+                  <ImageOff className="size-6" aria-hidden="true" />
+                  <p className="text-sm">No photos yet</p>
+                </div>
+              )}
+              {!isAuthed && property.photos.some((p) => p.protected) && (
                 <div className="flex items-center justify-between gap-4 rounded-md border border-border bg-secondary px-4 py-3">
                   <p className="flex items-center gap-2 text-sm text-foreground">
                     <Lock className="size-4 text-primary" />

@@ -2,6 +2,7 @@ import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { Inter, Space_Grotesk } from 'next/font/google'
 import { Suspense } from 'react'
+import { preconnect } from 'react-dom'
 import { StoreProvider } from '@/lib/store'
 import { VisitTracker } from '@/components/visit-tracker'
 import { ThemeProvider } from '@/components/theme-provider'
@@ -62,6 +63,11 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
+   // Property photos (public renditions and signed originals) come from Supabase
+  // Storage; opening the connection early shaves the handshake off the first photo.
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    preconnect(process.env.NEXT_PUBLIC_SUPABASE_URL, { crossOrigin: 'anonymous' })
+  }
   return (
     <html
       lang="en"

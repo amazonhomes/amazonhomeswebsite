@@ -11,20 +11,25 @@ import {
   publicImageVariantUrl,
   type ImageVariant,
 } from '@/lib/property-images'
+import { requestSignedUrl } from '@/lib/signed-url-batcher'
 
 // The route signs for 10 minutes; stop reusing a URL a minute before it expires.
 const SIGNED_URL_REUSE_MS = 9 * 60 * 1000
 
 type SignedUrl = { url: string; expiresAt: number }
 
-// Throw on failure (rather than resolving null) so SWR treats it as an error
-// and applies its bounded retry instead of caching a permanent miss.
-async function fetchSignedUrl(url: string): Promise<SignedUrl> {
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`Signed URL request failed: ${res.status}`)
-  const data = (await res.json().catch(() => null)) as { url?: string } | null
-  if (!data?.url) throw new Error('Signed URL missing from response')
- return { url: data.url, expiresAt: Date.now() + SIGNED_URL_REUSE_MS }
+// The SWR key stays a readable URL (and doubles as the cache key); the actual
+// request is coalesced with every other photo mounting in the same render.
+// Rejections surface as SWR errors so its bounded retry applies.
+async function fetchSignedUrl(key: string): Promise<SignedUrl> {
+  const params = new URL(key, 'http://local').searchParams
+  const variant = (params.get('variant') ?? 'full') as ImageVariant
+  const url = await requestSignedUrl(
+    params.get('propertyId') as string,
+    params.get('path') as string,
+    variant,
+  )
+  return { url, expiresAt: Date.now() + SIGNED_URL_REUSE_MS }
 }
 function signedUrlKey(propertyId: string, path: string, variant: ImageVariant) {
   const base = `/api/property-images/signed-url?propertyId=${encodeURIComponent(
