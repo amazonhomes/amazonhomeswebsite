@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import useSWR from 'swr'
-import { Lock } from 'lucide-react'
+import { ImageOff, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { isPrivateStoragePath } from '@/lib/property-images'
@@ -28,6 +28,7 @@ export function LockedImage({
   compact = false,
   deferSignedUrl = false,
   priority = false,
+  fit = 'cover',
 }: {
   src: string
   alt: string
@@ -43,10 +44,13 @@ export function LockedImage({
   /** Defer private signed-URL work for offscreen thumbnail instances. */
   deferSignedUrl?: boolean
   priority?: boolean
+   /** `contain` letterboxes the whole photo (fullscreen viewer); `cover` crops. */
+  fit?: 'cover' | 'contain'
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [isNearViewport, setIsNearViewport] = useState(!deferSignedUrl)
   const [failedSignedUrl, setFailedSignedUrl] = useState<string | null>(null)
+  const [failedPublicSrc, setFailedPublicSrc] = useState<string | null>(null)
 
   useEffect(() => {
     if (!deferSignedUrl) {
@@ -91,6 +95,10 @@ export function LockedImage({
   // quiet unavailable state instead of looping on fresh tokens.
   const resignedPaths = useRef(new Set<string>())
   const handleImageError = () => {
+    if (!isProtectedPrivatePath) {
+      setFailedPublicSrc(locked ? previewUrl || '/placeholder.svg' : src || '/placeholder.svg')
+      return
+    }
     if (!needsSignedUrl || !signedUrl || resignedPaths.current.has(src)) {
       if (signedUrl) setFailedSignedUrl(signedUrl)
       return
@@ -104,17 +112,19 @@ export function LockedImage({
       .catch(() => undefined)
   }
 
-  const displaySrc = locked
-    ? previewUrl || '/placeholder.svg'
-    : isProtectedPrivatePath
-      ? signedUrl && signedUrl !== failedSignedUrl
-        ? signedUrl
-        : null
-      : src || '/placeholder.svg'
+  const publicSrc = locked ? previewUrl || '/placeholder.svg' : src || '/placeholder.svg'
+  const displaySrc = isProtectedPrivatePath
+    ? signedUrl && signedUrl !== failedSignedUrl
+      ? signedUrl
+      : null
+    : publicSrc === failedPublicSrc
+      ? null
+      : publicSrc
   const privateImageUnavailable =
-    isProtectedPrivatePath &&
-    (!propertyId || Boolean(signedUrlError || failedSignedUrl)) &&
-    !displaySrc
+    (isProtectedPrivatePath &&
+      (!propertyId || Boolean(signedUrlError || failedSignedUrl)) &&
+      !displaySrc) ||
+    (!isProtectedPrivatePath && publicSrc === failedPublicSrc)
   const isResolvingPrivateImage =
     isProtectedPrivatePath && Boolean(propertyId) && !displaySrc && !signedUrlError
 
@@ -128,8 +138,10 @@ export function LockedImage({
           loading={priority ? 'eager' : 'lazy'}
           decoding="async"
           fetchPriority={priority ? 'high' : 'auto'}
+          draggable={false}
           className={cn(
-            'size-full object-cover transition-transform duration-500',
+            'size-full select-none',
+            fit === 'contain' ? 'object-contain' : 'object-cover',
             locked && 'scale-105 blur-xl brightness-95',
           )}
         />
@@ -138,13 +150,19 @@ export function LockedImage({
           aria-label={privateImageUnavailable ? 'Photo unavailable' : 'Loading protected photo'}
           role="img"
           className={cn(
-            'size-full bg-muted',
+            'flex size-full items-center justify-center bg-muted',
             isResolvingPrivateImage && shouldLoadSignedUrl && 'animate-pulse',
           )}
         >
-          {privateImageUnavailable && (
-            <span className="sr-only">Photo unavailable</span>
-          )}
+         {privateImageUnavailable &&
+            (compact ? (
+              <ImageOff aria-hidden="true" className="size-4 text-muted-foreground" />
+            ) : (
+              <span className="flex flex-col items-center gap-2 text-sm text-muted-foreground">
+                <ImageOff aria-hidden="true" className="size-6" />
+                Photo unavailable
+              </span>
+            ))}
         </div>
       )}
       {locked && (
