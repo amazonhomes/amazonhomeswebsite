@@ -1,30 +1,25 @@
 'use client'
 
-import { useEffect, useState } from 'react'
 import { BadgeDollarSign, CircleCheck, Clock3, HousePlus } from 'lucide-react'
 import { PropertyCard } from '@/components/property-card'
 import { STATUS_BADGE_CLASSES } from '@/components/status-badge'
+import { isNewActiveListing } from '@/lib/property-sort'
+import { useNow } from '@/lib/use-now'
 import type { Property } from '@/lib/types'
 
-const NEW_LISTING_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
-
-// A listing is "new" when its publication/creation time is within the last 7 days.
-// Safe against missing/invalid timestamps and future-dated values.
-export function isNewListing(timestamp: string | null | undefined, now: number): boolean {
-  if (!timestamp) return false
-  const published = new Date(timestamp).getTime()
-  if (Number.isNaN(published)) return false
-  if (published > now) return false
-  return now - published < NEW_LISTING_WINDOW_MS
-}
+export { isNewListing } from '@/lib/property-sort'
 
 type StatusBadge = {
-  label: 'New Listing' | 'Active' | 'Pending' | 'Sold'
+  label: 'New Listing' | 'Active' | 'Pending' | 'Sold' | 'Draft'
   className: string
   icon: typeof HousePlus
 }
 
 function getStatusBadge(property: Property, now: number | null): StatusBadge {
+  if (property.publicationStatus === 'draft') {
+    return { label: 'Draft', className: STATUS_BADGE_CLASSES.draft, icon: Clock3 }
+  }
+
   if (property.status === 'sold') {
     return { label: 'Sold', className: STATUS_BADGE_CLASSES.sold, icon: BadgeDollarSign }
   }
@@ -33,22 +28,13 @@ function getStatusBadge(property: Property, now: number | null): StatusBadge {
     return { label: 'Pending', className: STATUS_BADGE_CLASSES.pending, icon: Clock3 }
   }
 
-  const isNew = now !== null && property.status === 'available' && isNewListing(property.createdAt, now)
-  return isNew
+  return isNewActiveListing(property, now)
     ? { label: 'New Listing', className: STATUS_BADGE_CLASSES.newListing, icon: HousePlus }
     : { label: 'Active', className: STATUS_BADGE_CLASSES.active, icon: CircleCheck }
 }
 
 export function BadgedPropertyCard({ property }: { property: Property }) {
-  // Resolve "now" after mount to avoid hydration mismatch, then refresh so the
-  // badge changes automatically when a listing crosses the seven-day boundary.
-  const [now, setNow] = useState<number | null>(null)
-  useEffect(() => {
-    const updateNow = () => setNow(Date.now())
-    updateNow()
-    const interval = window.setInterval(updateNow, 60 * 60 * 1000)
-    return () => window.clearInterval(interval)
-  }, [])
+  const now = useNow()
 
   const badge = getStatusBadge(property, now)
   const Icon = badge.icon

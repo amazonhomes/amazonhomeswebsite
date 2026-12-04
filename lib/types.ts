@@ -1,4 +1,4 @@
-export type PropertyStatus = 'available' | 'draft' | 'under-contract' | 'sold' | 'archived'
+export type PropertyStatus = 'available' | 'under-contract' | 'sold' | 'archived'
 export type PropertyPublicationStatus = 'draft' | 'published'
 
 export type PropertyType =

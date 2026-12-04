@@ -14,7 +14,9 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useStore } from '@/lib/store'
-import type { PropertyStatus, PropertyType } from '@/lib/types'
+import { sortByStatus } from '@/lib/property-sort'
+import { useNow } from '@/lib/use-now'
+import type { Property, PropertyStatus, PropertyType } from '@/lib/types'
 
 const types: (PropertyType | 'all')[] = [
   'all',
@@ -48,6 +50,7 @@ const sortLabels: Record<string, string> = {
 
 export default function PropertiesPage() {
   const { properties } = useStore()
+  const now = useNow()
   const [query, setQuery] = useState('')
   const [type, setType] = useState<string>('all')
   const [status, setStatus] = useState<string>('all')
@@ -91,26 +94,17 @@ export default function PropertiesPage() {
     if (min > 0) list = list.filter((p) => p.price >= min)
     if (max > 0) list = list.filter((p) => p.price <= max)
 
-    switch (sort) {
-      case 'price-asc':
-        list = [...list].sort((a, b) => a.price - b.price)
-        break
-      case 'price-desc':
-        list = [...list].sort((a, b) => b.price - a.price)
-        break
-      case 'spread':
-        list = [...list].sort(
-          (a, b) =>
-            b.arv - b.price - (a.arv - a.price),
-        )
-        break
-      default:
-        list = [...list].sort(
-          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-        )
-    }
-    return list
-  }, [properties, query, type, status, neighborhood, zip, minPrice, maxPrice, sort])  
+    const tieBreaker: (a: Property, b: Property) => number =
+      sort === 'price-asc'
+        ? (a, b) => a.price - b.price
+        : sort === 'price-desc'
+          ? (a, b) => b.price - a.price
+          : sort === 'spread'
+            ? (a, b) => b.arv - b.price - (a.arv - a.price)
+            : (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            
+             return sortByStatus(list, { now, tieBreaker })
+  }, [properties, query, type, status, neighborhood, zip, minPrice, maxPrice, sort, now])
 
   const activeFilterCount =
     (query.trim() !== '' ? 1 : 0) +

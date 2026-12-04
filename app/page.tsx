@@ -22,6 +22,8 @@ import { BadgedPropertyCard } from '@/components/badged-property-card'
 import { Reveal } from "@/components/reveal";
 import { TestimonialsCarousel } from "@/components/testimonials-carousel";
 import { Button } from "@/components/ui/button";
+import { sortByStatus } from '@/lib/property-sort'
+import { useNow } from '@/lib/use-now'
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -114,30 +116,31 @@ function FaqItem({ q, a }: { q: string; a: string }) {
 export default function HomePage() {
   const { properties, offerCounts, testimonials } = useStore();
   const [featuredQuery, setFeaturedQuery] = useState("");
+  const now = useNow()
   const available = properties.filter((p) => p.status === "available").length;
 
 const listable = properties.filter((p) => p.publicationStatus === 'published' && p.status !== 'archived')
 
   // Top row: the 3 hottest deals — most submitted offers first (newest breaks ties).
-  const hotDeals = [...listable]
-    .sort((a, b) => {
-      const diff = (offerCounts[b.id] ?? 0) - (offerCounts[a.id] ?? 0);
-      if (diff !== 0) return diff;
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    })
-    .slice(0, 3);
+ // Status priority (New Listing → Active → Pending → Sold) is applied before each
+  // slice so an Active listing is never pushed out by a Sold one.
+  const hotDeals = sortByStatus(listable, {
+    now,
+    tieBreaker: (a, b) => {
+      const diff = (offerCounts[b.id] ?? 0) - (offerCounts[a.id] ?? 0)
+      if (diff !== 0) return diff
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    },
+  }).slice(0, 3)
 
   // Bottom row: the 3 newest listings, excluding any already shown as a hot deal.
   const hotIds = new Set(hotDeals.map((p) => p.id));
-  const newListings = [...listable]
-    .filter((p) => !hotIds.has(p.id))
-    .sort(
-      (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    )
-    .slice(0, 3);
+   const newListings = sortByStatus(listable.filter((p) => !hotIds.has(p.id)), {
+    now,
+    tieBreaker: (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+  }).slice(0, 3)
 
-  const featuredSorted = [...hotDeals, ...newListings];
+  const featuredSorted = sortByStatus([...hotDeals, ...newListings], { now })
 
   const q = featuredQuery.trim().toLowerCase();
   const featuredFiltered = q

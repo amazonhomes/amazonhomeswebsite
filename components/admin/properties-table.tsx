@@ -31,6 +31,8 @@ import {
 
 import { formatCurrency } from '@/lib/format'
 import { formatDeadline } from '@/lib/timezone'
+import { sortByStatus } from '@/lib/property-sort'
+import { useNow } from '@/lib/use-now'
 import type { Property, PropertyStatus } from '@/lib/types'
 
 const ROWS_PER_PAGE = 8
@@ -72,6 +74,7 @@ export function PropertiesTable({
   const selectAllRef = useRef<HTMLInputElement>(null)
   const [page, setPage] = useState(0)
   const [query, setQuery] = useState('')
+  const now = useNow()
 
   const filtered = useMemo(() => {
      let base = filter === 'all'
@@ -90,8 +93,8 @@ export function PropertiesTable({
       )
     }
 
-    return base
-  }, [properties, filter, query])
+    return sortByStatus(base, { now })
+  }, [properties, filter, query, now])
 
   const pageCount = Math.max(
     1,
