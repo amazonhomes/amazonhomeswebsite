@@ -20,11 +20,6 @@ export const STATUS_BADGE_CLASSES = {
 } as const
 
 const config: Record<PropertyStatus, { label: string; className: string; icon?: LucideIcon }> = {
-  draft: {
-    label: 'Draft',
-    className: STATUS_BADGE_CLASSES.active,
-    icon: Pen,
-  },
   available: {
     label: 'Active',
     className: STATUS_BADGE_CLASSES.active,
