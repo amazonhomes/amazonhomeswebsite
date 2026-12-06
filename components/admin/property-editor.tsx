@@ -128,6 +128,8 @@ function SortablePhotoCard({
         previewUrl={photo.previewUrl}
         propertyId={propertyId}
         variant="thumb"
+        compact
+        deferSignedUrl
         className="aspect-[4/3] w-full"
       />
       {index === 0 && (
@@ -514,6 +516,8 @@ export function PropertyEditor({
                             locked={false}
                             previewUrl={draft.photos.find((photo) => photoId(photo) === activePhotoId)?.previewUrl}
                             propertyId={draft.id}
+                            variant="thumb"
+                            compact
                             className="aspect-[4/3] w-full"
                           />
                         </div>

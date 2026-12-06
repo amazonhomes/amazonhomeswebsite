@@ -110,11 +110,11 @@ export function LockedImage({
   }, [deferSignedUrl])
 
   const isProtectedPrivatePath = !locked && isPrivateStoragePath(src)
-   const canTransform =
+   const hasStoredCopy =
     !locked && (isProtectedPrivatePath || publicImageVariantUrl(src, variant) !== src)
-  // A rendition that fails to load falls back to the original for that photo.
+  // A stored copy that is missing (not yet backfilled) falls back to the original.
   const activeVariant: ImageVariant =
-    variant !== 'full' && canTransform && failedVariantSrc !== src ? variant : 'full'
+    variant !== 'full' && hasStoredCopy && failedVariantSrc !== src ? variant : 'full'
   const shouldLoadSignedUrl = !deferSignedUrl || isNearViewport
   const needsSignedUrl = isProtectedPrivatePath && Boolean(propertyId) && shouldLoadSignedUrl
   const {

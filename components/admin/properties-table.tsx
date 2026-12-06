@@ -33,6 +33,7 @@ import { formatCurrency } from '@/lib/format'
 import { formatDeadline } from '@/lib/timezone'
 import { sortByStatus } from '@/lib/property-sort'
 import { useNow } from '@/lib/use-now'
+import { OptimizedImg } from '@/components/optimized-img'
 import type { Property, PropertyStatus } from '@/lib/types'
 
 const ROWS_PER_PAGE = 8
@@ -389,7 +390,8 @@ export function PropertiesTable({
                     {/* Property */}
                     <TableCell>
                       <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                        <img
+                        <OptimizedImg
+                          variant="thumb"
                           src={
                             p.photos[0]?.url ||
                             '/placeholder.svg'

@@ -1,15 +1,34 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { IMAGE_VARIANTS, isTransformVariant } from '@/lib/property-images'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { isOptimizedVariant, optimizedPath, type ImageVariant } from '@/lib/property-images'
 
 const PRIVATE_BUCKET = 'property-images-private'
 const SIGNED_URL_TTL_SECONDS = 600 // 10 minutes
 
+/** Signs the stored optimized copy of an owned original (a plain object, no
+ *  Image Transformation). A photo without a copy yet falls back to signing
+ *  the original, so the gallery keeps working before the backfill runs. */
+async function signVariant(
+  supabase: SupabaseClient,
+  originalPath: string,
+  variant: ImageVariant,
+): Promise<string | null> {
+  const bucket = supabase.storage.from(PRIVATE_BUCKET)
+  const copy = variant === 'full' ? null : optimizedPath(originalPath, variant)
+  if (copy) {
+    const { data } = await bucket.createSignedUrl(copy, SIGNED_URL_TTL_SECONDS)
+    if (data?.signedUrl) return data.signedUrl
+  }
+  const { data } = await bucket.createSignedUrl(originalPath, SIGNED_URL_TTL_SECONDS)
+  return data?.signedUrl ?? null
+}
+
 /**
  * GET /api/property-images/signed-url?propertyId=...&path=...[&variant=thumb|display]
  *
- * `variant` requests a resized rendition from a fixed whitelist; omitting it
- * signs the untouched original.
+ * `variant` selects the stored 320px/1280px WebP copy of the original;
+ * omitting it signs the untouched original.
  *
  * Returns a short-lived signed URL for a protected original stored in the
  * PRIVATE bucket. Security:
@@ -60,17 +79,13 @@ export async function GET(request: Request) {
   }
 
   const variant = searchParams.get('variant')
-  const transform = isTransformVariant(variant) ? IMAGE_VARIANTS[variant] : undefined
+  const signedUrl = await signVariant(supabase, path, isOptimizedVariant(variant) ? variant : 'full')
 
-  const { data: signed, error: signError } = await supabase.storage
-    .from(PRIVATE_BUCKET)
-    .createSignedUrl(path, SIGNED_URL_TTL_SECONDS, transform ? { transform } : undefined)
-
-  if (signError || !signed?.signedUrl) {
+  if (!signedUrl) {
     return NextResponse.json({ error: 'Could not sign URL' }, { status: 500 })
   }
 
-  return NextResponse.json({ url: signed.signedUrl }, { headers: { 'Cache-Control': 'no-store' } })
+  return NextResponse.json({ url: signedUrl }, { headers: { 'Cache-Control': 'no-store' } })
 }
 
 const MAX_BATCH_ITEMS = 40
@@ -84,7 +99,7 @@ function parseBatchItems(value: unknown): BatchItem[] | null {
     const path = (raw as { path?: unknown })?.path
     const variant = (raw as { variant?: unknown })?.variant ?? 'full'
     if (typeof path !== 'string' || path.length === 0 || path.length > 512) return null
-    if (variant !== 'full' && !isTransformVariant(variant as string)) return null
+    if (variant !== 'full' && !isOptimizedVariant(variant)) return null
     items.push({ path, variant: variant as BatchItem['variant'] })
   }
   return items
@@ -135,18 +150,12 @@ export async function POST(request: Request) {
       .map((p) => p.url as string),
   )
 
-  const bucket = supabase.storage.from(PRIVATE_BUCKET)
+  
   const entries = await Promise.all(
     items.map(async ({ path, variant }) => {
       const key = `${variant}:${path}`
       if (!ownedPaths.has(path)) return [key, null] as const
-      const transform = variant === 'full' ? undefined : IMAGE_VARIANTS[variant]
-      const { data } = await bucket.createSignedUrl(
-        path,
-        SIGNED_URL_TTL_SECONDS,
-        transform ? { transform } : undefined,
-      )
-      return [key, data?.signedUrl ?? null] as const
+     return [key, await signVariant(supabase, path, variant)] as const
     }),
   )
 

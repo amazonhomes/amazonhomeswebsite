@@ -34,6 +34,7 @@ import {
   OFFER_STATUS_LABELS,
 } from '@/lib/offer-status'
 import { cn } from '@/lib/utils'
+import { OptimizedImg } from '@/components/optimized-img'
 import type { Offer, Property } from '@/lib/types'
 
 const currency = (n: number) =>
@@ -170,8 +171,8 @@ function OfferCard({
     <article className="group flex flex-col overflow-hidden rounded-3xl bg-card p-2 shadow-sm ring-1 ring-border transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:ring-primary/40">
       <div className="relative aspect-[3/4] overflow-hidden rounded-[1.35rem] bg-muted">
         {photo ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <OptimizedImg
+            variant="display"
             src={photo || '/placeholder.svg'}
             alt={property ? `Photo of ${property.address}` : 'Property photo'}
             className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.035]"

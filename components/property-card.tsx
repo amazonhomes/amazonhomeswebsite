@@ -12,6 +12,7 @@ import {
   MapPin,
   Ruler,
 } from 'lucide-react'
+import { OptimizedImg } from '@/components/optimized-img'
 import { formatCurrency } from '@/lib/format'
 import { useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -61,7 +62,8 @@ export function PropertyCard({ property }: { property: Property }) {
       <div className="relative aspect-[3/4] overflow-hidden rounded-[1.35rem] bg-muted">
 
         {/* Property image */}
-        <img
+        <OptimizedImg
+          variant="display"
           src={current?.url || '/placeholder.svg'}
           alt={
             locked

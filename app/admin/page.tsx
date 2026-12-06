@@ -64,6 +64,7 @@ import { formatCurrency, formatDate, formatDateTime } from '@/lib/format'
 import { purchaseMethodLabel } from '@/lib/rehab'
 import { showingPreferenceText } from '@/lib/showing-schedule'
 import { useStore } from '@/lib/store'
+
 import type {
   Inquiry,
   Offer,

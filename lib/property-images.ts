@@ -27,32 +27,72 @@ async function mapWithConcurrency<T, R>(
   return results
 }
 
-/** `thumb` and `display` are resized WebP renditions from Supabase Image
- *  Transformations; `full` is the untouched original (fullscreen viewer).
- *  Sizes are fixed buckets so every surface shares the same CDN-cached file. */
+/** `thumb` and `display` are WebP copies generated once at upload and stored
+ *  next to the original; `full` is the untouched original (fullscreen viewer).
+ *  No Supabase Image Transformations are requested for any variant. */
 export type ImageVariant = 'thumb' | 'display' | 'full'
+export type OptimizedVariant = Exclude<ImageVariant, 'full'>
 
-export const IMAGE_VARIANTS = {
-  thumb: { width: 320, height: 320, resize: 'cover', quality: 60 },
-  display: { width: 1280, height: 1280, resize: 'contain', quality: 75 },
-} as const
+export const OPTIMIZED_WIDTHS: Record<OptimizedVariant, number> = { thumb: 320, display: 1280 }
+export const OPTIMIZED_VARIANTS = Object.keys(OPTIMIZED_WIDTHS) as OptimizedVariant[]
 
-export function isTransformVariant(value: unknown): value is keyof typeof IMAGE_VARIANTS {
+export function isOptimizedVariant(value: unknown): value is OptimizedVariant {
   return value === 'thumb' || value === 'display'
 }
 
-const PUBLIC_OBJECT_SEGMENT = '/storage/v1/object/public/'
-const PUBLIC_RENDER_SEGMENT = '/storage/v1/render/image/public/'
+// Originals live at `properties/<propertyId>/<file>.<ext>` in either bucket.
+const ORIGINAL_PATH_RE = /^(properties\/[^/]+)\/([^/]+)\.[a-z0-9]+$/i
 
-/** Resized rendition of a public Supabase Storage URL. Anything else (legacy
- *  `/public` files, data/blob URLs, external hosts) is returned unchanged. */
+/** Stored copy of an original, in the SAME bucket so locked photos keep their
+ *  copies private: `properties/<id>/<name>.jpg` →
+ *  `properties/<id>/optimized/<name>-320.webp`. Null for paths that have no
+ *  copies (blurred previews, legacy files, anything outside `properties/`). */
+export function optimizedPath(originalPath: string, variant: OptimizedVariant): string | null {
+  const match = ORIGINAL_PATH_RE.exec(originalPath)
+  if (!match || match[2].endsWith('-preview')) return null
+  return `${match[1]}/optimized/${match[2]}-${OPTIMIZED_WIDTHS[variant]}.webp`
+}
+
+function optimizedRefs(ref: StorageRef): StorageRef[] {
+  return OPTIMIZED_VARIANTS.flatMap((variant) => {
+    const path = optimizedPath(ref.path, variant)
+    return path ? [{ bucket: ref.bucket, path }] : []
+  })
+}
+
+const PUBLIC_OBJECT_SEGMENT = '/storage/v1/object/public/'
+
+/** Stored optimized copy of a public Supabase Storage URL (a plain object URL,
+ *  never a `render/image` transformation). Anything else (legacy `/public`
+ *  files, data/blob URLs, external hosts) is returned unchanged. */
 export function publicImageVariantUrl(url: string, variant: ImageVariant): string {
   if (variant === 'full') return url
   const index = url.indexOf(PUBLIC_OBJECT_SEGMENT)
   if (index === -1) return url
-  const { width, height, resize, quality } = IMAGE_VARIANTS[variant]
-  const path = url.slice(index + PUBLIC_OBJECT_SEGMENT.length).split('?')[0]
-  return `${url.slice(0, index)}${PUBLIC_RENDER_SEGMENT}${path}?width=${width}&height=${height}&resize=${resize}&quality=${quality}`
+  const [bucket, ...rest] = url.slice(index + PUBLIC_OBJECT_SEGMENT.length).split('?')[0].split('/')
+  const copy = optimizedPath(decodeURIComponent(rest.join('/')), variant)
+  if (!copy) return url
+  return `${url.slice(0, index)}${PUBLIC_OBJECT_SEGMENT}${bucket}/${copy}`
+}
+
+/** Ask the server to generate and store the thumb/display copies for an
+ *  original that was just uploaded. Best-effort: on failure the gallery keeps
+ *  falling back to the original, so a save never fails because of it. */
+async function generateOptimizedCopies(propertyId: string, ref: StorageRef): Promise<void> {
+  if (!optimizedPath(ref.path, 'thumb')) return
+  try {
+    const res = await fetch('/api/property-images/optimize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ propertyId, bucket: ref.bucket, path: ref.path }),
+    })
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { error?: string } | null
+      console.warn(`Optimized copies not generated for ${ref.path}: ${body?.error ?? res.status}`)
+    }
+  } catch (error) {
+    console.warn(`Optimized copies not generated for ${ref.path}:`, error)
+  }
 }
 
 /** A protected original is stored as a bare Storage object PATH (no scheme,
@@ -141,7 +181,14 @@ export function normalizeCoverPhoto(photos: PropertyPhoto[]): PropertyPhoto[] {
   )
 }
 
-export type PhotoUploadStatus = 'queued' | 'processing' | 'uploading-original' | 'uploading-preview' | 'complete' | 'failed'
+export type PhotoUploadStatus =
+  | 'queued'
+  | 'processing'
+  | 'uploading-original'
+  | 'uploading-preview'
+  | 'optimizing'
+  | 'complete'
+  | 'failed'
 
 export interface PreparedPhotos {
   photos: PropertyPhoto[]
@@ -177,6 +224,49 @@ async function removeRefs(supabase: SupabaseClient, refs: StorageRef[]) {
       if (error) console.warn(`Storage cleanup failed for ${bucket}:`, error.message)
     }),
   )
+}
+
+/** Storage location of a photo's original, or null for legacy `/public` files,
+ *  external URLs and data/blob URLs (which have no stored copies). */
+function originalRef(url: string): StorageRef | null {
+  if (isPrivateStoragePath(url)) return { bucket: PRIVATE_BUCKET, path: url }
+  const publicPath = previewBucketPath(url)
+  return publicPath ? { bucket: PREVIEW_BUCKET, path: publicPath } : null
+}
+
+function dedupeRefs(refs: StorageRef[]): StorageRef[] {
+  const seen = new Map(refs.map((r) => [`${r.bucket}:${r.path}`, r]))
+  return [...seen.values()]
+}
+
+/** Every object a deleted photo owns: original, blurred preview, and both
+ *  optimized copies. Only objects inside this property's own folder are ever
+ *  returned, so shared legacy files are never touched. */
+function removedPhotoRefs(propertyId: string, photo: PropertyPhoto): StorageRef[] {
+  const folder = `properties/${propertyId}/`
+  const refs: StorageRef[] = []
+  const original = originalRef(photo.url)
+  if (original) refs.push(original, ...optimizedRefs(original))
+  const preview = previewBucketPath(photo.previewUrl)
+  if (preview) refs.push({ bucket: PREVIEW_BUCKET, path: preview })
+  return refs.filter((r) => r.path.startsWith(folder))
+}
+
+/** Generate stored copies for every original this photo's save created, and
+ *  track them so rollback removes them and commit removes superseded ones. */
+async function withOptimizedCopies(
+  propertyId: string,
+  result: PhotoResult,
+  onOptimizing: () => void,
+): Promise<PhotoResult> {
+  const originals = result.created.filter((ref) => optimizedPath(ref.path, 'thumb'))
+  if (originals.length > 0) onOptimizing()
+  for (const ref of originals) await generateOptimizedCopies(propertyId, ref)
+  return {
+    photo: result.photo,
+    created: [...result.created, ...originals.flatMap(optimizedRefs)],
+    obsolete: [...result.obsolete, ...result.obsolete.flatMap(optimizedRefs)],
+  }
 }
 
 /** A photo needs its storage moved when its lock flag no longer matches where
@@ -226,21 +316,19 @@ export async function preparePhotosForSave(
     async (photo): Promise<PhotoResult> => {
       onPhotoStatus?.(photo, 'processing')
       try {
-      if (photo.file || photo.url.startsWith('blob:') || photo.url.startsWith('data:')) {
-        const result = await uploadNewPhoto(supabase, propertyId, photo, (status) => onPhotoStatus?.(photo, status))
+        let result: PhotoResult
+        if (photo.file || photo.url.startsWith('blob:') || photo.url.startsWith('data:')) {
+          result = await uploadNewPhoto(supabase, propertyId, photo, (status) => onPhotoStatus?.(photo, status))
+        } else if (needsMigration(photo, previous)) {
+          result = photo.protected
+            ? await migrateToPrivate(supabase, propertyId, photo)
+            : await migrateToPublic(supabase, propertyId, photo)
+        } else {
+          result = { photo, created: [], obsolete: [] }
+        }
+        result = await withOptimizedCopies(propertyId, result, () => onPhotoStatus?.(photo, 'optimizing'))
         onPhotoStatus?.(photo, 'complete')
         return result
-      }
-      if (needsMigration(photo, previous)) {
-        const result = photo.protected
-          ? await migrateToPrivate(supabase, propertyId, photo)
-          : await migrateToPublic(supabase, propertyId, photo)
-        onPhotoStatus?.(photo, 'complete')
-        return result
-      }
-      const result = { photo, created: [], obsolete: [] }
-      onPhotoStatus?.(photo, 'complete')
-      return result
       } catch (error) {
         onPhotoStatus?.(photo, 'failed', error instanceof Error ? error.message : String(error))
         throw error
@@ -261,13 +349,25 @@ export async function preparePhotosForSave(
   }
 
   const finalPhotos = results.map((r) => r.photo)
-  // Never delete an object the saved record still points at.
+  // Never delete an object the saved record still points at, or its copies.
   const stillReferenced = new Set(
-    finalPhotos.flatMap((p) => [p.url, previewBucketPath(p.url), previewBucketPath(p.previewUrl)]),
+    finalPhotos.flatMap((p) => {
+      const original = originalRef(p.url)
+      return [
+        p.url,
+        previewBucketPath(p.url),
+        previewBucketPath(p.previewUrl),
+        ...(original ? optimizedRefs(original).map((r) => r.path) : []),
+      ]
+    }),
   )
-  const obsolete = results
-    .flatMap((r) => r.obsolete)
-    .filter((ref) => !stillReferenced.has(ref.path))
+  const finalUrls = new Set(finalPhotos.map((p) => p.url))
+  const removed = previousPhotos
+    .filter((p) => p.url && !finalUrls.has(p.url))
+    .flatMap((p) => removedPhotoRefs(propertyId, p))
+  const obsolete = dedupeRefs([...results.flatMap((r) => r.obsolete), ...removed]).filter(
+    (ref) => !stillReferenced.has(ref.path),
+  )
 
   return {
     photos: finalPhotos,
