@@ -81,7 +81,7 @@ interface StoreContextValue {
   // Validates the offer and returns a short-lived draft id. The offer itself is
   // only created when the investor signs the agreement.
   submitOffer: (
-    input: Omit<Offer, 'id' | 'status' | 'createdAt'> & {
+    input: Omit<Offer, 'id' | 'status' | 'createdAt' | 'notes'> & {
   earnestMoney: number
   closingDate: string
   },

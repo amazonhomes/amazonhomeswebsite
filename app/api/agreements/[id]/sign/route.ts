@@ -6,6 +6,12 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { generatePurchaseAgreementPdf, PURCHASE_AGREEMENT_VERSION, purchaseAgreementTemplateHash } from '@/lib/purchase-agreement'
 import {
+  ASSIGNMENT_AGREEMENT_VERSION,
+  assignmentAgreementTemplateHash,
+  generateAssignmentAgreementPdf,
+} from '@/lib/assignment-agreement'
+import { ASSIGNMENT_CONSENT_TEXT } from '@/lib/assignment-agreement-content'
+import {
   acquireOfferDraftLock,
   deleteOfferDraft,
   getOfferDraft,
@@ -46,15 +52,23 @@ async function signOfferDraft(
     return NextResponse.json({ error: 'Your signature is already being processed.' }, { status: 409 })
   }
 
+const isAssignment = draft.agreementVersion === ASSIGNMENT_AGREEMENT_VERSION
+  const agreementVersion = isAssignment ? ASSIGNMENT_AGREEMENT_VERSION : PURCHASE_AGREEMENT_VERSION
+  const consentText = isAssignment ? ASSIGNMENT_CONSENT_TEXT : CONSENT_TEXT
   const signedAt = new Date().toISOString()
   const storagePath = `${user.id}/${draft.id}/${randomUUID()}.pdf`
   let uploaded = false
   let settled = false
   try {
-    const [templateSha256, pdf] = await Promise.all([
-      purchaseAgreementTemplateHash(),
-      generatePurchaseAgreementPdf({ ...draft.contractData, buyer_capacity: buyerCapacity }, legalName, draft.createdAt, signedAt),
-    ])
+    const [templateSha256, pdf] = await Promise.all(isAssignment
+      ? [
+          assignmentAgreementTemplateHash(),
+          generateAssignmentAgreementPdf(draft.contractData, legalName, draft.createdAt, signedAt),
+        ]
+      : [
+          purchaseAgreementTemplateHash(),
+          generatePurchaseAgreementPdf({ ...draft.contractData, buyer_capacity: buyerCapacity }, legalName, draft.createdAt, signedAt),
+        ])
     const documentSha256 = createHash('sha256').update(pdf).digest('hex')
     const { error: uploadError } = await admin.storage.from('signed-agreements').upload(storagePath, pdf, {
       contentType: 'application/pdf', upsert: false,
@@ -62,7 +76,7 @@ async function signOfferDraft(
     if (uploadError) throw new Error('Unable to securely store the signed agreement.')
     uploaded = true
 
-    const { data: created, error: signError } = await admin.rpc('sign_new_purchase_offer', {
+    const rpcArgs = {
       p_agreement_id: draft.id,
       p_investor_user_id: user.id,
       p_investor_email: user.email,
@@ -72,21 +86,24 @@ async function signOfferDraft(
       p_offer_email: draft.offer.email,
       p_offer_phone: draft.offer.phone,
       p_offer_amount: draft.offer.amount,
-      p_offer_notes: draft.offer.notes,
+    
       p_purchase_method: draft.offer.purchaseMethod,
       p_purchase_method_other: draft.offer.purchaseMethodOther,
       p_special_terms: draft.offer.specialTerms,
       p_contract_data: draft.contractData,
       p_agreement_created_at: draft.createdAt,
       p_typed_legal_name: legalName,
-      p_consent_text: CONSENT_TEXT,
-      p_agreement_version: PURCHASE_AGREEMENT_VERSION,
+      p_consent_text: consentText,
+      p_agreement_version: agreementVersion,
       p_template_sha256: templateSha256,
       p_document_sha256: documentSha256,
       p_storage_path: storagePath,
       p_signed_at: signedAt,
       p_user_agent: request.headers.get('user-agent')?.slice(0, 500) ?? null,
-    })
+    }
+    const { data: created, error: signError } = isAssignment
+      ? await admin.rpc('sign_new_assignment_offer', rpcArgs)
+      : await admin.rpc('sign_new_purchase_offer', { ...rpcArgs, p_offer_notes: draft.offer.notes })
     if (signError) {
       await admin.storage.from('signed-agreements').remove([storagePath])
       uploaded = false

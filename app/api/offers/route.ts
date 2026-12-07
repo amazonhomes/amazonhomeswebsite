@@ -4,7 +4,12 @@ import { checkRateLimit, clientIp } from '@/lib/rate-limit'
 import { validatePhoneField } from '@/lib/phone'
 import { parsePurchaseMethod } from '@/lib/rehab'
 import { createOfferDraft, offerDraftsAvailable } from '@/lib/offer-drafts'
-import { buildPurchaseContractData } from '@/lib/purchase-agreement-defaults'
+import {
+  ASSIGNMENT_AGREEMENT_VERSION,
+  MIN_EARNEST_MONEY,
+  MIN_EARNEST_MONEY_MESSAGE,
+  buildAssignmentContractData,
+} from '@/lib/assignment-agreement-content'
 import { isValidAgreementDate } from '@/lib/purchase-agreement-fields'
 import { detroitDayKey } from '@/lib/timezone'
 
@@ -74,9 +79,16 @@ export async function POST(req: Request) {
       { status: 400 },
     )
   }
-  const earnestMoneyRaw = Number(body.earnestMoney)
-  if (!Number.isFinite(earnestMoneyRaw) || earnestMoneyRaw <= 0) {
-    return NextResponse.json({ ok: false, error: 'Enter a valid earnest money amount.' }, { status: 400 })
+  // Only a number or a plain numeric string is accepted: Number() alone would
+  // also coerce booleans, arrays and empty strings into passing values.
+  const earnestMoneyRaw =
+    typeof body.earnestMoney === 'number'
+      ? body.earnestMoney
+      : typeof body.earnestMoney === 'string' && /^\d+(\.\d+)?$/.test(body.earnestMoney.trim())
+        ? Number(body.earnestMoney)
+        : Number.NaN
+  if (!Number.isFinite(earnestMoneyRaw) || earnestMoneyRaw < MIN_EARNEST_MONEY) {
+    return NextResponse.json({ ok: false, error: MIN_EARNEST_MONEY_MESSAGE }, { status: 400 })
   }
   const earnestMoney = Math.round(earnestMoneyRaw)
   if (earnestMoney > Math.round(amountRaw)) {
@@ -97,7 +109,6 @@ export async function POST(req: Request) {
   }
 
   const specialTerms = str(body.specialTerms, MAX.notes)
-  const notes = str(body.notes, MAX.notes)
 
   const supabase = await createClient()
 
@@ -153,9 +164,14 @@ export async function POST(req: Request) {
     .filter(Boolean)
     .join(', ')
 
+    if (!propertyAddress) {
+    return NextResponse.json({ ok: false, error: 'This property has no address on file, so an agreement cannot be prepared.' }, { status: 409 })
+  }
+
   try {
     const draft = await createOfferDraft({
       userId: user.id,
+      agreementVersion: ASSIGNMENT_AGREEMENT_VERSION,
       offer: {
         propertyId,
         name,
@@ -163,12 +179,13 @@ export async function POST(req: Request) {
         email,
         phone,
         amount,
-        notes,
+        // The Notes field was removed from the offer form; the column is kept for historical records.
+        notes: '',
         purchaseMethod,
         purchaseMethodOther: purchaseMethodOther || null,
         specialTerms: specialTerms || null,
       },
-      contractData: buildPurchaseContractData({
+      contractData: buildAssignmentContractData({
         name,
         company,
         email,

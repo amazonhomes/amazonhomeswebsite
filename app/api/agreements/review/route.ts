@@ -35,6 +35,7 @@ export async function POST(request: Request) {
     if (draft) {
       return NextResponse.json({
         agreementId: draft.id,
+        agreementVersion: draft.agreementVersion ?? PURCHASE_AGREEMENT_VERSION,
         status: 'pending_investor',
         contractData: draft.contractData,
         agreementDate: draft.createdAt,
@@ -46,8 +47,8 @@ export async function POST(request: Request) {
   const lookupAgreementId = draftId ?? body.agreementId
   if (typeof lookupAgreementId === 'string' && UUID_RE.test(lookupAgreementId)) {
     const { data: agreement } = await supabase.from('agreements')
-      .select('id,status,signing_method,agreement_type,contract_data,created_at,investor_signed_at').eq('id', lookupAgreementId).eq('recipient_user_id', user.id).maybeSingle()
-    if (!agreement || agreement.agreement_type !== 'purchase' || agreement.signing_method !== 'built_in') {
+      .select('id,status,signing_method,agreement_type,agreement_version,contract_data,created_at,investor_signed_at').eq('id', lookupAgreementId).eq('recipient_user_id', user.id).maybeSingle()
+    if (!agreement || (agreement.agreement_type !== 'purchase' && agreement.agreement_type !== 'assignment') || agreement.signing_method !== 'built_in') {
       if (draftId) {
         return NextResponse.json({ error: 'This offer session has expired. Please submit your offer again from the property page.' }, { status: 410 })
       }
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
     const signature = agreement.status === 'completed'
       ? await signatureDetails(agreement.id, agreement.investor_signed_at)
       : { signedAt: null, typedLegalName: null }
-    return NextResponse.json({ agreementId: agreement.id, status: agreement.status, contractData: agreement.contract_data ?? {}, agreementDate: agreement.created_at, ...signature })
+    return NextResponse.json({ agreementId: agreement.id, agreementVersion: agreement.agreement_version ?? PURCHASE_AGREEMENT_VERSION, status: agreement.status, contractData: agreement.contract_data ?? {}, agreementDate: agreement.created_at, ...signature })
   }
   if (typeof body.offerId !== 'string' || !UUID_RE.test(body.offerId)) {
     return NextResponse.json({ error: 'A valid offer is required.' }, { status: 400 })

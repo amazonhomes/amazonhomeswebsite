@@ -25,6 +25,8 @@ export type OfferDraft = {
   id: string
   userId: string
   createdAt: string
+  /** Drafts created before the Assignment Agreement rollout have no version and use the legacy Purchase Agreement. */
+  agreementVersion?: string
   offer: {
     propertyId: string
     name: string

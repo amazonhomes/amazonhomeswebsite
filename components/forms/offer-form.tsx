@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { MIN_EARNEST_MONEY, MIN_EARNEST_MONEY_MESSAGE } from '@/lib/assignment-agreement-content'
 import { coerceInitialPhone, validatePhoneField } from '@/lib/phone'
 import { PURCHASE_METHODS } from '@/lib/rehab'
 import { useStore } from '@/lib/store'
@@ -25,7 +26,7 @@ export function OfferForm({
   const [amount, setAmount] = useState('')
   const [earnestMoney, setEarnestMoney] = useState('')
   const [closingDate, setClosingDate] = useState('')
-  const [notes, setNotes] = useState('')
+  
   const [purchaseMethod, setPurchaseMethod] = useState<PurchaseMethod | null>(null)
   const [purchaseMethodOther, setPurchaseMethodOther] = useState('')
   const [specialTerms, setSpecialTerms] = useState('')
@@ -46,8 +47,8 @@ export function OfferForm({
       return
     }
     const earnestNumeric = Number(earnestMoney)
-    if (!earnestNumeric || earnestNumeric <= 0) {
-      toast.error('Enter the earnest money amount.')
+    if (!earnestNumeric || earnestNumeric < MIN_EARNEST_MONEY) {
+      toast.error(MIN_EARNEST_MONEY_MESSAGE)
       return
     }
     if (earnestNumeric > numeric) {
@@ -82,7 +83,6 @@ export function OfferForm({
       amount: numeric,
       earnestMoney: earnestNumeric,
       closingDate,
-      notes,
       purchaseMethod,
       purchaseMethodOther: purchaseMethod === 'other' ? purchaseMethodOther.trim() : null,
       specialTerms: specialTerms.trim() || null,
@@ -162,13 +162,13 @@ export function OfferForm({
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="offer-earnest-money">Earnest Money Deposit (USD)</Label>
+          <Label htmlFor="offer-earnest-money">Earnest money deposit</Label>
           <Input
             id="offer-earnest-money"
             inputMode="numeric"
             value={earnestMoney ? `$${Number(earnestMoney).toLocaleString('en-US')}` : ''}
             onChange={(e) => setEarnestMoney(e.target.value.replace(/\D/g, ''))}
-            placeholder="$5,000"
+            placeholder="Minimum $5,000"
             aria-label="Earnest Money Deposit in US dollars"
             required
           />
@@ -228,16 +228,6 @@ export function OfferForm({
           onChange={(e) => setSpecialTerms(e.target.value)}
           placeholder="Optional: contingencies or other terms…"
           rows={3}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="offer-notes">Notes</Label>
-        <Textarea
-          id="offer-notes"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder="Optional"
-          rows={2}
         />
       </div>
       <Button type="submit" size="lg" disabled={submitting}>

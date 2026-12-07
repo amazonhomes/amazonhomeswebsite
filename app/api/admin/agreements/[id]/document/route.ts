@@ -14,7 +14,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: 'Signed agreement not found.' }, { status: 404 })
   }
   const { data, error } = await createAdminClient().storage.from('signed-agreements').createSignedUrl(agreement.storage_path, 60, {
-    download: `signed-purchase-agreement-${agreement.id}.pdf`,
+    download: `signed-agreement-${agreement.id}.pdf`,
   })
   if (error || !data?.signedUrl) return NextResponse.json({ error: 'Unable to access the signed agreement.' }, { status: 500 })
   return NextResponse.json({ url: data.signedUrl })
