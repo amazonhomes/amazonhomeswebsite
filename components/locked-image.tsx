@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import useSWR, { useSWRConfig } from 'swr'
+import useSWR, { mutate as mutateGlobal, useSWRConfig } from 'swr'
 import { ImageOff, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -11,25 +11,21 @@ import {
   publicImageVariantUrl,
   type ImageVariant,
 } from '@/lib/property-images'
-import { requestSignedUrl } from '@/lib/signed-url-batcher'
+import {
+  getSignedUrl,
+  invalidateSignedUrl,
+  markPhotoLoaded,
+  onProtectedPhotoCacheClear,
+  type SignedUrl,
+} from '@/lib/photo-cache'
 
-// The route signs for 10 minutes; stop reusing a URL a minute before it expires.
-const SIGNED_URL_REUSE_MS = 9 * 60 * 1000
-
-type SignedUrl = { url: string; expiresAt: number }
-
-// The SWR key stays a readable URL (and doubles as the cache key); the actual
-// request is coalesced with every other photo mounting in the same render.
+// The SWR key stays a readable URL; the shared photo cache reuses valid signed
+// URLs (also used by the fullscreen viewer) and the batcher coalesces the rest.
 // Rejections surface as SWR errors so its bounded retry applies.
-async function fetchSignedUrl(key: string): Promise<SignedUrl> {
+function fetchSignedUrl(key: string): Promise<SignedUrl> {
   const params = new URL(key, 'http://local').searchParams
   const variant = (params.get('variant') ?? 'full') as ImageVariant
-  const url = await requestSignedUrl(
-    params.get('propertyId') as string,
-    params.get('path') as string,
-    variant,
-  )
-  return { url, expiresAt: Date.now() + SIGNED_URL_REUSE_MS }
+   return getSignedUrl(params.get('propertyId') as string, params.get('path') as string, variant)
 }
 function signedUrlKey(propertyId: string, path: string, variant: ImageVariant) {
   const base = `/api/property-images/signed-url?propertyId=${encodeURIComponent(
@@ -40,6 +36,26 @@ function signedUrlKey(propertyId: string, path: string, variant: ImageVariant) {
 // Shared across every instance (main photo, thumbnails, viewer, preloaders) so
 // an image that finished loading anywhere never shows a spinner again.
 const loadedImageKeys = new Set<string>()
+const MAX_LOADED_IMAGE_KEYS = 1000
+
+function rememberLoaded(key: string) {
+  loadedImageKeys.delete(key)
+  loadedImageKeys.add(key)
+  if (loadedImageKeys.size > MAX_LOADED_IMAGE_KEYS) {
+    loadedImageKeys.delete(loadedImageKeys.values().next().value as string)
+  }
+}
+
+onProtectedPhotoCacheClear(() => {
+  for (const key of [...loadedImageKeys]) {
+    if (key.startsWith('private:')) loadedImageKeys.delete(key)
+  }
+  void mutateGlobal(
+    (key) => typeof key === 'string' && key.startsWith('/api/property-images/signed-url'),
+    undefined,
+    { revalidate: false },
+  )
+})
 
 export function LockedImage({
   src,
@@ -165,6 +181,7 @@ export function LockedImage({
     }
     resignedPaths.current.add(resignKey)
     setFailedSignedUrl(signedUrl)
+    if (propertyId) invalidateSignedUrl(propertyId, src, activeVariant)
     void mutate()
       .then((fresh) => {
         if (fresh && fresh.url !== signedUrl) setFailedSignedUrl(null)
@@ -214,8 +231,16 @@ export function LockedImage({
 
   const markLoaded = () => {
     if (!loadKey) return
-    loadedImageKeys.add(loadKey)
+     rememberLoaded(loadKey)
     setLoadedKey(loadKey)
+    if (!locked && displaySrc) {
+      markPhotoLoaded(
+        src,
+        activeVariant,
+        displaySrc,
+        isProtectedPrivatePath ? signed?.expiresAt : undefined,
+      )
+    }
   }
 
   // Images served from cache (or that finished before hydration) can complete

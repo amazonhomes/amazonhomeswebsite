@@ -1,6 +1,13 @@
 'use client'
 
-import { useRef, type Dispatch, type KeyboardEvent, type SetStateAction, type TouchEvent } from 'react'
+import {
+  useEffect,
+  useRef,
+  type Dispatch,
+  type KeyboardEvent,
+  type SetStateAction,
+  type TouchEvent,
+} from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import {
   Dialog,
@@ -9,13 +16,74 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { FullscreenPhoto } from '@/components/fullscreen-photo'
 import { LockedImage } from '@/components/locked-image'
+import { hasStoredCopy, setPhotoLoadWindow, type PhotoLoadJob } from '@/lib/photo-cache'
 import { cn } from '@/lib/utils'
 import type { Property } from '@/lib/types'
 
 type Photo = Property['photos'][number]
 
 const SWIPE_MIN_DISTANCE = 50
+const PRELOAD_AHEAD = 4
+const PRELOAD_BEHIND = 2
+// 320px copies are tiny, so they reach further ahead than fast swipes can.
+const THUMB_AHEAD = 12
+
+// Current photo first (placeholder, sharp copy, then original), then 1280px
+// copies in the direction of travel interleaved with a short tail behind, then
+// placeholders further ahead. Only the current photo's original is ever fetched.
+function buildLoadWindow(
+  photos: Photo[],
+  current: number,
+  direction: 1 | -1,
+  isAuthed: boolean,
+  propertyId: string,
+): PhotoLoadJob[] {
+  const total = photos.length
+  const at = (offset: number) => (((current + offset) % total) + total) % total
+  const order = [0]
+  for (let step = 1; step <= PRELOAD_AHEAD; step++) {
+    order.push(direction * step)
+    if (step <= PRELOAD_BEHIND) order.push(-direction * step)
+  }
+
+  const thumbOrder = [...order]
+  for (let step = PRELOAD_AHEAD + 1; step <= THUMB_AHEAD; step++) thumbOrder.push(direction * step)
+
+  const visible = (offsets: number[]) => {
+  const seen = new Set<number>()
+  const result: Photo[] = []
+  for (const offset of offsets) {
+  const i = at(offset)
+  if (seen.has(i)) continue
+  seen.add(i)
+  if (photos[i].protected && !isAuthed) continue
+  result.push(photos[i])
+  }
+  return result
+  }
+
+  // Placeholders are tiny and are what keeps fast swipes off the spinner, so
+  // they all go ahead of the heavier 1280px copies; the current photo's sharp
+  // copy is the one exception. Loaded items drop out when the window is rebuilt.
+  const jobs: PhotoLoadJob[] = []
+  const current0 = visible([0])[0]
+  if (current0) {
+  if (hasStoredCopy(current0.url, 'thumb')) jobs.push({ propertyId, src: current0.url, variant: 'thumb' })
+  if (hasStoredCopy(current0.url, 'display')) jobs.push({ propertyId, src: current0.url, variant: 'display' })
+  }
+  for (const p of visible(thumbOrder)) {
+  if (p === current0) continue
+  if (hasStoredCopy(p.url, 'thumb')) jobs.push({ propertyId, src: p.url, variant: 'thumb' })
+  }
+  if (current0) jobs.push({ propertyId, src: current0.url, variant: 'full' })
+  for (const p of visible(order)) {
+  if (p === current0) continue
+  if (hasStoredCopy(p.url, 'display')) jobs.push({ propertyId, src: p.url, variant: 'display' })
+  }
+  return jobs
+}
 
 export function PropertyPhotoViewer({
   open,
@@ -38,21 +106,35 @@ export function PropertyPhotoViewer({
 }) {
   const total = photos.length
   const touchStart = useRef<{ x: number; y: number } | null>(null)
+  const previousIndex = useRef<number | null>(null)
+  const direction = useRef<1 | -1>(1)
+  const current = total === 0 ? 0 : Math.min(Math.max(index, 0), total - 1)
+  const isLocked = (p: Photo) => p.protected && !isAuthed
+
+  useEffect(() => {
+    if (!open || total === 0) {
+      previousIndex.current = null
+      setPhotoLoadWindow([])
+      return
+    }
+    const prev = previousIndex.current
+    if (prev !== null && prev !== current) {
+      const forward = (current - prev + total) % total
+      direction.current = forward <= total - forward ? 1 : -1
+    }
+    previousIndex.current = current
+    setPhotoLoadWindow(buildLoadWindow(photos, current, direction.current, isAuthed, propertyId))
+  }, [open, current, total, photos, isAuthed, propertyId])
 
   if (total === 0) return null
 
-  const current = Math.min(Math.max(index, 0), total - 1)
   const photo = photos[current]
-  const isLocked = (p: Photo) => p.protected && !isAuthed
 
   // Functional update so rapid clicks/keypresses never act on a stale index.
   const go = (delta: number) => {
     if (total < 2) return
     onIndexChange((i) => (((i + delta) % total) + total) % total)
   }
-
-  const neighborIndexes =
-    total > 1 ? Array.from(new Set([(current + 1) % total, (current - 1 + total) % total])) : []
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key === 'ArrowRight') {
@@ -137,11 +219,11 @@ export function PropertyPhotoViewer({
               touchStart.current = null
             }}
           >
-            <div key={current} className="size-full animate-in fade-in-0 duration-200">
+            {isLocked(photo) ? (
               <LockedImage
                 src={photo.url}
                 alt={photo.alt}
-                locked={isLocked(photo)}
+                locked
                 previewUrl={photo.previewUrl}
                 propertyId={propertyId}
                 priority
@@ -150,7 +232,9 @@ export function PropertyPhotoViewer({
                 tone="dark"
                 className="size-full"
               />
-            </div>
+            ) : (
+              <FullscreenPhoto src={photo.url} alt={photo.alt} />
+            )}
           </div>
 
           <button
@@ -187,24 +271,6 @@ export function PropertyPhotoViewer({
             <ChevronRight className="size-6" />
           </button>
         </footer>
-
-         {/* Warm the neighbours' page-size renditions (and signed URLs) so stepping shows
-            a sharp image instantly while the full original streams in. */}
-        <div inert aria-hidden="true" className="pointer-events-none absolute size-px overflow-hidden opacity-0">
-          {neighborIndexes.map((i) => (
-            <LockedImage
-              key={i}
-              src={photos[i].url}
-              alt=""
-              locked={isLocked(photos[i])}
-              previewUrl={photos[i].previewUrl}
-              propertyId={propertyId}
-              priority
-              compact
-              className="size-px"
-            />
-          ))}
-        </div>
       </DialogContent>
     </Dialog>
   )

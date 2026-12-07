@@ -13,6 +13,7 @@ import {
 import { mutate as globalMutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
 import { getClientAuthCallbackUrl } from '@/lib/site'
+import { clearProtectedPhotoCache } from '@/lib/photo-cache'
 import { preparePhotosForSave, type PhotoUploadStatus } from '@/lib/property-images'
 import { parsePurchaseMethod, parseRehabLevel } from '@/lib/rehab'
 import type {
@@ -551,11 +552,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [supabase],
   )
 
+  const sessionUserId = useRef<string | null | undefined>(undefined)
+
   // Resolve the signed-in user's profile, then load the data they can see.
   const syncSession = useCallback(async () => {
     const {
       data: { user },
     } = await supabase.auth.getUser()
+
+    const userId = user?.id ?? null
+    if (sessionUserId.current !== undefined && sessionUserId.current !== userId) {
+      clearProtectedPhotoCache()
+    }
+    sessionUserId.current = userId
 
     let profile: User | null = null
     if (user) {
