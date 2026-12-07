@@ -128,10 +128,6 @@ export function SiteHeader() {
                     </span>
                   )}
                 </DropdownMenuItem>
-                 <DropdownMenuItem onClick={() => router.push('/account/agreements')}>
-                    <FileSignature className="size-4" />
-                    My Agreements
-                  </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => router.push('/saved')}>
                   <Bookmark className="size-4" />
                   Saved Properties
