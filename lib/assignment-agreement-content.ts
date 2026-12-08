@@ -22,7 +22,7 @@ export const ASSIGNMENT_CONSENT_TEXT =
 
 export const ASSIGNMENT_TITLE = 'REAL ESTATE ASSIGNMENT AGREEMENT'
 
-export type AssignmentField = 'date' | 'assignor' | 'assignee' | 'address' | 'price' | 'emd' | 'closing'
+export type AssignmentField = 'date' | 'assignor' | 'assignee' | 'address' | 'price' | 'emd' | 'closing' | 'title_company'
 
 export type AssignmentSegment = string | { field: AssignmentField }
 
@@ -64,7 +64,10 @@ export const ASSIGNMENT_BLOCKS: AssignmentBlock[] = [
   },
   { kind: 'heading', text: '4. Closing' },
   { kind: 'paragraph', segments: ['Closing shall occur on or before ', { field: 'closing' }, ', at:'] },
-  { kind: 'paragraph', segments: ['Title Company: Nationwide Title'] },
+  {
+  kind: 'paragraph',
+  segments: ['Title Company: ', { field: 'title_company' }],
+},
   { kind: 'paragraph', segments: ['Email:      Phone:'] },
   { kind: 'heading', text: '5. Transaction Coordination' },
   {
@@ -150,6 +153,8 @@ export function assignmentFieldValues(
     price: money(text(data, 'purchase_price')),
     emd: money(text(data, 'deposit')),
     closing: longDate(text(data, 'closing_date')),
+     title_company: 'Nationwide Title',
+    
   }
 }
 
