@@ -12,7 +12,7 @@ import { formatAgreementDate, isValidAgreementDate } from '@/lib/purchase-agreem
 export const ASSIGNMENT_AGREEMENT_VERSION = 'assignment-agreement-v1'
 
 /** Default assignor. Replace with the approved legal entity name if it differs. */
-export const ASSIGNOR_NAME = 'Amazon Homes'
+export const ASSIGNOR_NAME = ''
 
 export const MIN_EARNEST_MONEY = 5000
 export const MIN_EARNEST_MONEY_MESSAGE = 'Earnest money deposit must be at least $5,000.'
@@ -64,13 +64,13 @@ export const ASSIGNMENT_BLOCKS: AssignmentBlock[] = [
   },
   { kind: 'heading', text: '4. Closing' },
   { kind: 'paragraph', segments: ['Closing shall occur on or before ', { field: 'closing' }, ', at:'] },
-  { kind: 'paragraph', segments: ['Title Company: Speedy Title'] },
-  { kind: 'paragraph', segments: ['Email: processor17@speedy-escrow.com     Phone: 586-739-2233 Ext. 102'] },
+  { kind: 'paragraph', segments: ['Title Company: Nationwide Title'] },
+  { kind: 'paragraph', segments: ['Email:      Phone:'] },
   { kind: 'heading', text: '5. Transaction Coordination' },
   {
     kind: 'paragraph',
     segments: [
-      'Assignee agrees to pay Assignor a transaction coordination fee of $220 at closing (\u201CTC Fee\u201D). This fee covers administrative and coordination services related to the transaction and is separate from the property\u2019s purchase price.',
+      'Assignee agrees to pay Assignor a transaction coordination fee of $295 at closing (\u201CTC Fee\u201D). This fee covers administrative and coordination services related to the transaction and is separate from the property\u2019s purchase price.',
     ],
   },
   { kind: 'heading', text: '6. Default & Extensions' },
